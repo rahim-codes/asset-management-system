@@ -1,0 +1,33 @@
+{
+  "name": "asset-management-system",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "setup": "node tools/setup.mjs",
+    "dev": "pnpm --filter @ams/shared build && pnpm --parallel --filter @ams/api --filter @ams/web run dev",
+    "build": "pnpm -r run build",
+    "start": "pnpm --parallel --filter @ams/api --filter @ams/web run \"/^start/\"",
+    "typecheck": "pnpm --filter @ams/shared build && pnpm -r run typecheck",
+    "test": "pnpm --filter @ams/shared build && pnpm -r run test",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "db:start": "node tools/dev-db/cli.mjs start",
+    "db:stop": "node tools/dev-db/cli.mjs stop",
+    "db:migrate": "pnpm --filter @ams/api db:migrate",
+    "db:seed": "pnpm --filter @ams/api db:seed",
+    "db:backup": "pnpm --filter @ams/api db:backup",
+    "db:restore": "pnpm --filter @ams/api db:restore"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.0",
+    "eslint-config-next": "16.5.3",
+    "prettier": "^3.4.2",
+    "typescript": "catalog:",
+    "typescript-eslint": "^8.77.0"
+  }
+}

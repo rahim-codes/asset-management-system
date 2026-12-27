@@ -1,0 +1,1447 @@
+// Rules for every company-owned table:
+//  1. It has company_id, and the migration calls enable_tenant_rls() on it.
+//  2. It has @@unique([companyId, id]), and other tables point to it with (company_id, x_id).
+//     So a row can never reference another company's row, even by mistake.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum DataScope {
+  ALL
+  DEPARTMENT
+  OWN
+}
+
+enum Locale {
+  en
+  bn
+}
+
+enum Theme {
+  light
+  dark
+  system
+}
+
+enum AssetStatus {
+  ACTIVE
+  IN_STOCK
+  UNDER_REPAIR
+  DAMAGED
+  LOST
+  SCRAPPED
+}
+
+enum AssetDocumentType {
+  PHOTO
+  INVOICE
+  OTHER
+}
+
+enum TicketStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_APPROVAL
+  WAITING_PARTS
+  AT_VENDOR
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  NORMAL
+  URGENT
+}
+
+enum TicketEvent {
+  OPENED
+  ASSIGNED
+  STARTED
+  APPROVAL_ASKED
+  APPROVED
+  REJECTED
+  WAITING_PARTS
+  AT_VENDOR
+  RESUMED
+  RESOLVED
+  REOPENED
+  CLOSED
+  AUTO_CLOSED
+  CANCELLED
+}
+
+enum TicketPhotoType {
+  PROBLEM
+  BEFORE
+  AFTER
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum TransferKind {
+  TRANSFER
+  RETURN
+}
+
+enum TransferStatus {
+  PENDING
+  APPROVED
+  DONE
+  REJECTED
+  CANCELLED
+}
+
+enum ScrapReason {
+  BROKEN
+  TOO_COSTLY
+  OUTDATED
+  LOST
+  OTHER
+}
+
+enum ScrapStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum StockMoveType {
+  IN
+  OUT
+  SERVICE
+}
+
+enum BackupStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+// ---------------------------------------------------------------- Company and user
+
+model Company {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  code       String   @unique @db.VarChar(20)
+  name       String   @db.VarChar(150)
+  isPlatform Boolean  @default(false) @map("is_platform")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branches           Branch[]
+  modules            CompanyModule[]
+  users              User[]
+  roles              Role[]
+  departments        Department[]
+  locations          Location[]
+  employees          Employee[]
+  suppliers          Supplier[]
+  categories         Category[]
+  problemTypes       ProblemType[]
+  parts              Part[]
+  settings           Setting[]
+  codeCounters       CodeCounter[]
+  assets             Asset[]
+  assetDocuments     AssetDocument[]
+  assetAssignments   AssetAssignment[]
+  tickets            Ticket[]
+  ticketLogs         TicketLog[]
+  ticketPhotos       TicketPhoto[]
+  serviceReports     ServiceReport[]
+  serviceParts       ServicePart[]
+  approvals          Approval[]
+  partStocks         PartStock[]
+  stockMoves         StockMove[]
+  gatePasses         GatePass[]
+  vendorRepairs      VendorRepair[]
+  auditLogs          AuditLog[]
+  transfers          AssetTransfer[]
+  loans              AssetLoan[]
+  scraps             AssetScrap[]
+  schedules          MaintenanceSchedule[]
+  physicalAudits     PhysicalAudit[]
+  physicalAuditItems PhysicalAuditItem[]
+  requisitions       Requisition[]
+  requisitionItems   RequisitionItem[]
+  softwareLicenses   SoftwareLicense[]
+  licenseAssignments LicenseAssignment[]
+  notifications      Notification[]
+  departmentBudgets  DepartmentBudget[]
+
+  @@map("companies")
+}
+
+model Branch {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  code      String   @db.VarChar(20)
+  name      String   @db.VarChar(100)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  locations      Location[]
+  assets         Asset[]
+  transfersIn    AssetTransfer[]
+  physicalAudits PhysicalAudit[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, code])
+  @@map("branches")
+}
+
+/// Modules the Platform Admin switched off for a company. No row means the module is on.
+model CompanyModule {
+  companyId String   @map("company_id") @db.Uuid
+  module    String   @db.VarChar(40)
+  enabled   Boolean
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@id([companyId, module])
+  @@map("company_modules")
+}
+
+model User {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  companyId          String    @map("company_id") @db.Uuid
+  roleId             String    @map("role_id") @db.Uuid
+  employeeId         String?   @map("employee_id") @db.Uuid
+  name               String    @db.VarChar(100)
+  /// Always stored in lower case.
+  email              String?   @db.VarChar(254)
+  phone              String?   @db.VarChar(20)
+  passwordHash       String    @map("password_hash")
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  isActive           Boolean   @default(true) @map("is_active")
+  locale             Locale    @default(en)
+  theme              Theme     @default(light)
+  /// Encrypted with ENCRYPTION_KEY.
+  twoFactorSecret    String?   @map("two_factor_secret")
+  twoFactorEnabledAt DateTime? @map("two_factor_enabled_at") @db.Timestamptz(3)
+  /// Last accepted 30-second step, so one code cannot be used twice.
+  twoFactorLastStep  Int?      @map("two_factor_last_step")
+  failedLoginCount   Int       @default(0) @map("failed_login_count")
+  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(3)
+  emailAlerts        Boolean   @default(true) @map("email_alerts")
+  /// Set while alerts go to Telegram.
+  telegramChatId     String?   @map("telegram_chat_id") @db.VarChar(30)
+  /// SHA-256 of the token in the link that connects Telegram.
+  telegramLinkHash   String?   @map("telegram_link_hash") @db.VarChar(64)
+  telegramLinkEndsAt DateTime? @map("telegram_link_ends_at") @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company       Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  role          Role             @relation(fields: [companyId, roleId], references: [companyId, id], onDelete: Restrict)
+  employee      Employee?        @relation(fields: [companyId, employeeId], references: [companyId, id], onDelete: Restrict)
+  permissions   UserPermission[]
+  departments   UserDepartment[]
+  refreshTokens RefreshToken[]
+  recoveryCodes RecoveryCode[]
+
+  raisedTickets         Ticket[]              @relation("RaisedTickets")
+  assignedTickets       Ticket[]              @relation("AssignedTickets")
+  ticketLogs            TicketLog[]
+  serviceReports        ServiceReport[]
+  requestedApprovals    Approval[]            @relation("RequestedApprovals")
+  decidedApprovals      Approval[]            @relation("DecidedApprovals")
+  stockMoves            StockMove[]
+  gatePasses            GatePass[]
+  requestedTransfers    AssetTransfer[]       @relation("RequestedTransfers")
+  decidedTransfers      AssetTransfer[]       @relation("DecidedTransfers")
+  receivedTransfers     AssetTransfer[]       @relation("ReceivedTransfers")
+  givenLoans            AssetLoan[]           @relation("GivenLoans")
+  receivedLoans         AssetLoan[]           @relation("ReceivedLoans")
+  requestedScraps       AssetScrap[]          @relation("RequestedScraps")
+  decidedScraps         AssetScrap[]          @relation("DecidedScraps")
+  createdSchedules      MaintenanceSchedule[] @relation("CreatedSchedules")
+  servicedSchedules     MaintenanceSchedule[] @relation("ServicedSchedules")
+  createdAudits         PhysicalAudit[]       @relation("CreatedAudits")
+  closedAudits          PhysicalAudit[]       @relation("ClosedAudits")
+  auditScans            PhysicalAuditItem[]
+  requestedRequisitions Requisition[]         @relation("RequestedRequisitions")
+  decidedRequisitions   Requisition[]         @relation("DecidedRequisitions")
+  givenLicenses         LicenseAssignment[]
+  notifications         Notification[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, email])
+  @@unique([companyId, phone])
+  @@index([companyId, roleId])
+  @@map("users")
+}
+
+model Role {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  /// Set for the ready-made roles, null for roles the Super Admin created.
+  key               String?   @db.VarChar(40)
+  name              String    @db.VarChar(60)
+  dataScope         DataScope @map("data_scope")
+  requiresTwoFactor Boolean   @default(false) @map("requires_two_factor")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  users       User[]
+  permissions RolePermission[]
+  departments RoleDepartment[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, key])
+  @@unique([companyId, name])
+  @@map("roles")
+}
+
+/// Fixed list shared by all companies, for example assets.view. Filled by the migration.
+model Permission {
+  id     String @id @db.VarChar(60)
+  module String @db.VarChar(40)
+  action String @db.VarChar(20)
+
+  roles RolePermission[]
+  users UserPermission[]
+
+  @@unique([module, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  companyId    String @map("company_id") @db.Uuid
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.VarChar(60)
+
+  role       Role       @relation(fields: [companyId, roleId], references: [companyId, id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@id([roleId, permissionId])
+  @@index([companyId])
+  @@map("role_permissions")
+}
+
+/// Extra permission for one user (allowed = true), or one taken away from the role (allowed = false).
+model UserPermission {
+  companyId    String  @map("company_id") @db.Uuid
+  userId       String  @map("user_id") @db.Uuid
+  permissionId String  @map("permission_id") @db.VarChar(60)
+  allowed      Boolean
+
+  user       User       @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@id([userId, permissionId])
+  @@index([companyId])
+  @@map("user_permissions")
+}
+
+model RoleDepartment {
+  companyId    String @map("company_id") @db.Uuid
+  roleId       String @map("role_id") @db.Uuid
+  departmentId String @map("department_id") @db.Uuid
+
+  role       Role       @relation(fields: [companyId, roleId], references: [companyId, id], onDelete: Cascade)
+  department Department @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Cascade)
+
+  @@id([roleId, departmentId])
+  @@index([companyId])
+  @@map("role_departments")
+}
+
+model UserDepartment {
+  companyId    String @map("company_id") @db.Uuid
+  userId       String @map("user_id") @db.Uuid
+  departmentId String @map("department_id") @db.Uuid
+
+  user       User       @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+  department Department @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Cascade)
+
+  @@id([userId, departmentId])
+  @@index([companyId])
+  @@map("user_departments")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  companyId  String    @map("company_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  /// All tokens of one sign-in share a family. Reusing an old one revokes the whole family.
+  familyId   String    @map("family_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  persistent Boolean
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  rotatedAt  DateTime? @map("rotated_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+
+  @@index([companyId, userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model RecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  companyId String    @map("company_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash") @db.Char(64)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@index([companyId])
+  @@map("recovery_codes")
+}
+
+// ---------------------------------------------------------------- Master
+
+model Department {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  code      String   @db.VarChar(20)
+  name      String   @db.VarChar(100)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company        Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  roles          RoleDepartment[]
+  users          UserDepartment[]
+  locations      Location[]
+  employees      Employee[]
+  assets         Asset[]
+  assignments    AssetAssignment[]
+  tickets        Ticket[]
+  transfersOut   AssetTransfer[]     @relation("TransferFromDepartment")
+  transfersIn    AssetTransfer[]     @relation("TransferToDepartment")
+  loans          AssetLoan[]
+  physicalAudits PhysicalAudit[]
+  auditItems     PhysicalAuditItem[] @relation("AuditDepartment")
+  auditFinds     PhysicalAuditItem[] @relation("AuditFoundDepartment")
+  requisitions   Requisition[]
+  budgets        DepartmentBudget[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, code])
+  @@unique([companyId, name])
+  @@map("departments")
+}
+
+model Location {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  departmentId String?  @map("department_id") @db.Uuid
+  name         String   @db.VarChar(100)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company        Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  branch         Branch              @relation(fields: [companyId, branchId], references: [companyId, id], onDelete: Restrict)
+  department     Department?         @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+  assets         Asset[]
+  assignments    AssetAssignment[]
+  transfersOut   AssetTransfer[]     @relation("TransferFromLocation")
+  transfersIn    AssetTransfer[]     @relation("TransferToLocation")
+  physicalAudits PhysicalAudit[]
+  auditItems     PhysicalAuditItem[] @relation("AuditLocation")
+  auditFinds     PhysicalAuditItem[] @relation("AuditFoundLocation")
+
+  @@unique([companyId, id])
+  @@unique([companyId, branchId, name])
+  @@map("locations")
+}
+
+model Employee {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  employeeNo   String   @map("employee_no") @db.VarChar(30)
+  name         String   @db.VarChar(100)
+  designation  String?  @db.VarChar(100)
+  phone        String?  @db.VarChar(20)
+  email        String?  @db.VarChar(254)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  department   Department          @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+  users        User[]
+  assets       Asset[]
+  assignments  AssetAssignment[]
+  transfersOut AssetTransfer[]     @relation("TransferFromEmployee")
+  transfersIn  AssetTransfer[]     @relation("TransferToEmployee")
+  loans        AssetLoan[]
+  requisitions Requisition[]
+  licenses     LicenseAssignment[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, employeeNo])
+  @@index([companyId, departmentId])
+  @@map("employees")
+}
+
+model Supplier {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  name          String   @db.VarChar(150)
+  contactPerson String?  @map("contact_person") @db.VarChar(100)
+  phone         String?  @db.VarChar(20)
+  email         String?  @db.VarChar(254)
+  address       String?  @db.VarChar(300)
+  /// Also repairs assets, so it can be chosen in Vendor repair.
+  isVendor      Boolean  @default(false) @map("is_vendor")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assets           Asset[]           @relation("AssetSupplier")
+  amcAssets        Asset[]           @relation("AmcSupplier")
+  stockMoves       StockMove[]
+  gatePasses       GatePass[]
+  vendorRepairs    VendorRepair[]
+  softwareLicenses SoftwareLicense[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, name])
+  @@map("suppliers")
+}
+
+model Category {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  companyId        String   @map("company_id") @db.Uuid
+  /// First part of the asset code, for example IT-LAP.
+  codePrefix       String   @map("code_prefix") @db.VarChar(12)
+  name             String   @db.VarChar(100)
+  nameBn           String?  @map("name_bn") @db.VarChar(100)
+  /// Percent of the price that is lost each year.
+  depreciationRate Decimal? @map("depreciation_rate") @db.Decimal(5, 2)
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  problemTypes     ProblemType[]
+  assets           Asset[]
+  physicalAudits   PhysicalAudit[]
+  requisitionItems RequisitionItem[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, codePrefix])
+  @@unique([companyId, name])
+  @@map("categories")
+}
+
+model ProblemType {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  /// Null means the problem can happen to any category.
+  categoryId String?  @map("category_id") @db.Uuid
+  name       String   @db.VarChar(100)
+  nameBn     String?  @map("name_bn") @db.VarChar(100)
+  /// The "Other" entry. The user must then write a description.
+  isOther    Boolean  @default(false) @map("is_other")
+  /// Planned work, made by a schedule. It does not count as a breakdown.
+  isService  Boolean  @default(false) @map("is_service")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  category Category? @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: Restrict)
+  tickets  Ticket[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, categoryId, name])
+  @@map("problem_types")
+}
+
+model Part {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  partNo       String   @map("part_no") @db.VarChar(20)
+  name         String   @db.VarChar(150)
+  nameBn       String?  @map("name_bn") @db.VarChar(150)
+  unit         String   @default("pcs") @db.VarChar(20)
+  minimumStock Int      @default(0) @map("minimum_stock")
+  lastPrice    Decimal? @map("last_price") @db.Decimal(14, 2)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  serviceParts ServicePart[]
+  stock        PartStock?
+  stockMoves   StockMove[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, partNo])
+  @@unique([companyId, name])
+  @@map("parts")
+}
+
+model Setting {
+  companyId String   @map("company_id") @db.Uuid
+  key       String   @db.VarChar(60)
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@id([companyId, key])
+  @@map("settings")
+}
+
+/// Last number used for each code prefix. Updated in the same transaction that uses the number.
+model CodeCounter {
+  companyId String @map("company_id") @db.Uuid
+  prefix    String @db.VarChar(20)
+  lastValue Int    @default(0) @map("last_value")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@id([companyId, prefix])
+  @@map("code_counters")
+}
+
+// ---------------------------------------------------------------- Asset
+
+model Asset {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  companyId     String      @map("company_id") @db.Uuid
+  /// Never changes after creation. A database trigger enforces it.
+  assetCode     String      @map("asset_code") @db.VarChar(30)
+  name          String      @db.VarChar(150)
+  branchId      String      @map("branch_id") @db.Uuid
+  categoryId    String      @map("category_id") @db.Uuid
+  parentAssetId String?     @map("parent_asset_id") @db.Uuid
+  departmentId  String      @map("department_id") @db.Uuid
+  locationId    String?     @map("location_id") @db.Uuid
+  employeeId    String?     @map("employee_id") @db.Uuid
+  supplierId    String?     @map("supplier_id") @db.Uuid
+  brand         String?     @db.VarChar(100)
+  model         String?     @db.VarChar(100)
+  /// Unique in a company, by an index in the migration "unique_serial".
+  serialNo      String?     @map("serial_no") @db.VarChar(100)
+  purchaseDate  DateTime?   @map("purchase_date") @db.Date
+  purchasePrice Decimal?    @map("purchase_price") @db.Decimal(14, 2)
+  warrantyEnd   DateTime?   @map("warranty_end") @db.Date
+  /// Yearly maintenance contract.
+  amcEnd        DateTime?   @map("amc_end") @db.Date
+  amcSupplierId String?     @map("amc_supplier_id") @db.Uuid
+  status        AssetStatus @default(IN_STOCK)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company     Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  branch      Branch                @relation(fields: [companyId, branchId], references: [companyId, id], onDelete: Restrict)
+  category    Category              @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: Restrict)
+  parent      Asset?                @relation("AssetParts", fields: [companyId, parentAssetId], references: [companyId, id], onDelete: Restrict)
+  children    Asset[]               @relation("AssetParts")
+  department  Department            @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+  location    Location?             @relation(fields: [companyId, locationId], references: [companyId, id], onDelete: Restrict)
+  employee    Employee?             @relation(fields: [companyId, employeeId], references: [companyId, id], onDelete: Restrict)
+  supplier    Supplier?             @relation("AssetSupplier", fields: [companyId, supplierId], references: [companyId, id], onDelete: Restrict)
+  amcSupplier Supplier?             @relation("AmcSupplier", fields: [companyId, amcSupplierId], references: [companyId, id], onDelete: Restrict)
+  schedules   MaintenanceSchedule[]
+  documents   AssetDocument[]
+  gatePasses  GatePass[]
+  tickets     Ticket[]
+  assignments AssetAssignment[]
+  transfers   AssetTransfer[]
+  loans       AssetLoan[]
+  scraps      AssetScrap[]
+  auditItems  PhysicalAuditItem[]
+  licenses    LicenseAssignment[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, assetCode])
+  @@index([companyId, status])
+  @@index([companyId, departmentId])
+  @@index([companyId, categoryId])
+  @@index([companyId, employeeId])
+  @@index([companyId, parentAssetId])
+  @@map("assets")
+}
+
+model AssetDocument {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  companyId    String            @map("company_id") @db.Uuid
+  assetId      String            @map("asset_id") @db.Uuid
+  type         AssetDocumentType
+  fileName     String            @map("file_name") @db.VarChar(200)
+  storageKey   String            @unique @map("storage_key") @db.VarChar(200)
+  mimeType     String            @map("mime_type") @db.VarChar(100)
+  sizeBytes    Int               @map("size_bytes")
+  uploadedById String?           @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  asset   Asset   @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, assetId])
+  @@map("asset_documents")
+}
+
+/// Who had the asset and where, from when to when. endedAt is null for the current one.
+model AssetAssignment {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  assetId      String    @map("asset_id") @db.Uuid
+  departmentId String    @map("department_id") @db.Uuid
+  locationId   String?   @map("location_id") @db.Uuid
+  employeeId   String?   @map("employee_id") @db.Uuid
+  assignedById String?   @map("assigned_by_id") @db.Uuid
+  startedAt    DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  asset      Asset      @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+  department Department @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+  location   Location?  @relation(fields: [companyId, locationId], references: [companyId, id], onDelete: Restrict)
+  employee   Employee?  @relation(fields: [companyId, employeeId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, assetId])
+  @@index([companyId, employeeId])
+  @@map("asset_assignments")
+}
+
+// ---------------------------------------------------------------- Service
+
+model Ticket {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  companyId      String         @map("company_id") @db.Uuid
+  ticketNo       String         @map("ticket_no") @db.VarChar(20)
+  assetId        String         @map("asset_id") @db.Uuid
+  /// Department of the asset when the ticket was opened. A later transfer does not move the cost.
+  departmentId   String         @map("department_id") @db.Uuid
+  problemTypeId  String         @map("problem_type_id") @db.Uuid
+  priority       TicketPriority @default(NORMAL)
+  description    String?        @db.VarChar(1000)
+  raisedById     String         @map("raised_by") @db.Uuid
+  assignedToId   String?        @map("assigned_to") @db.Uuid
+  /// Set when a maintenance schedule opened it.
+  scheduleId     String?        @map("schedule_id") @db.Uuid
+  status         TicketStatus   @default(OPEN)
+  /// Moves forward by the time the clock stood still.
+  dueAt          DateTime       @map("due_at") @db.Timestamptz(3)
+  /// Set while the clock stands still: waiting for parts, a vendor or the user, or closed.
+  pausedAt       DateTime?      @map("paused_at") @db.Timestamptz(3)
+  /// Time spent waiting for parts or a vendor. Shown apart from the time limit.
+  waitingMinutes Int            @default(0) @map("waiting_minutes")
+  waitingNote    String?        @map("waiting_note") @db.VarChar(200)
+  waitingUntil   DateTime?      @map("waiting_until") @db.Date
+  /// Status of the asset before the repair, so a spare one goes back to stock.
+  assetStatus    AssetStatus?   @map("asset_status")
+  resolvedAt     DateTime?      @map("resolved_at") @db.Timestamptz(3)
+  closedAt       DateTime?      @map("closed_at") @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company       Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  asset         Asset                @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+  department    Department           @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+  problemType   ProblemType          @relation(fields: [companyId, problemTypeId], references: [companyId, id], onDelete: Restrict)
+  raisedBy      User                 @relation("RaisedTickets", fields: [companyId, raisedById], references: [companyId, id], onDelete: Restrict)
+  schedule      MaintenanceSchedule? @relation(fields: [companyId, scheduleId], references: [companyId, id], onDelete: Restrict)
+  assignedTo    User?                @relation("AssignedTickets", fields: [companyId, assignedToId], references: [companyId, id], onDelete: Restrict)
+  logs          TicketLog[]
+  photos        TicketPhoto[]
+  report        ServiceReport?
+  approvals     Approval[]
+  vendorRepairs VendorRepair[]
+  loans         AssetLoan[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, ticketNo])
+  @@index([companyId, status])
+  @@index([companyId, assetId])
+  @@index([companyId, assignedToId])
+  @@index([companyId, raisedById])
+  @@index([companyId, departmentId])
+  @@index([companyId, scheduleId])
+  @@map("tickets")
+}
+
+/// Append only, like the audit log: who changed the ticket and when.
+model TicketLog {
+  id        String      @id @default(uuid(7)) @db.Uuid
+  companyId String      @map("company_id") @db.Uuid
+  ticketId  String      @map("ticket_id") @db.Uuid
+  event     TicketEvent
+  /// Null when the system did it.
+  userId    String?     @map("user_id") @db.Uuid
+  note      String?     @db.VarChar(500)
+  details   Json        @default("{}")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  ticket  Ticket  @relation(fields: [companyId, ticketId], references: [companyId, id], onDelete: Restrict)
+  user    User?   @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, ticketId])
+  @@map("ticket_logs")
+}
+
+model TicketPhoto {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  companyId    String          @map("company_id") @db.Uuid
+  ticketId     String          @map("ticket_id") @db.Uuid
+  type         TicketPhotoType
+  fileName     String          @map("file_name") @db.VarChar(200)
+  storageKey   String          @unique @map("storage_key") @db.VarChar(200)
+  mimeType     String          @map("mime_type") @db.VarChar(100)
+  sizeBytes    Int             @map("size_bytes")
+  uploadedById String?         @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  ticket  Ticket  @relation(fields: [companyId, ticketId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, ticketId])
+  @@map("ticket_photos")
+}
+
+/// One for each ticket, made when the work starts.
+model ServiceReport {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  reportNo      String    @map("report_no") @db.VarChar(20)
+  ticketId      String    @map("ticket_id") @db.Uuid
+  technicianId  String    @map("technician_id") @db.Uuid
+  diagnosis     String?   @db.VarChar(2000)
+  workDone      String?   @map("work_done") @db.VarChar(2000)
+  labourCost    Decimal   @default(0) @map("labour_cost") @db.Decimal(14, 2)
+  otherCost     Decimal   @default(0) @map("other_cost") @db.Decimal(14, 2)
+  otherCostNote String?   @map("other_cost_note") @db.VarChar(100)
+  /// Final cost of vendor repairs, or their quote while the asset is still there.
+  vendorCost    Decimal   @default(0) @map("vendor_cost") @db.Decimal(14, 2)
+  /// Parts, labour, vendors and other cost. Written together with them, never alone.
+  totalCost     Decimal   @default(0) @map("total_cost") @db.Decimal(14, 2)
+  startedAt     DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt    DateTime? @map("finished_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company    Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  ticket     Ticket        @relation(fields: [companyId, ticketId], references: [companyId, id], onDelete: Restrict)
+  technician User          @relation(fields: [companyId, technicianId], references: [companyId, id], onDelete: Restrict)
+  parts      ServicePart[]
+  stockMoves StockMove[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, ticketId])
+  @@unique([companyId, reportNo])
+  @@index([companyId, finishedAt])
+  @@map("service_reports")
+}
+
+model ServicePart {
+  id              String  @id @default(uuid(7)) @db.Uuid
+  companyId       String  @map("company_id") @db.Uuid
+  serviceReportId String  @map("service_report_id") @db.Uuid
+  /// Null for a part that is not in the list. It then has a description.
+  partId          String? @map("part_id") @db.Uuid
+  description     String? @db.VarChar(150)
+  quantity        Decimal @db.Decimal(12, 2)
+  /// Price at the time of use. A later price does not change old reports.
+  unitPrice       Decimal @map("unit_price") @db.Decimal(14, 2)
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  report  ServiceReport @relation(fields: [companyId, serviceReportId], references: [companyId, id], onDelete: Restrict)
+  part    Part?         @relation(fields: [companyId, partId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, serviceReportId])
+  @@index([companyId, partId])
+  @@map("service_parts")
+}
+
+/// Somebody asked for a decision. Later modules add their own link next to ticketId.
+model Approval {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  companyId     String         @map("company_id") @db.Uuid
+  ticketId      String?        @map("ticket_id") @db.Uuid
+  amount        Decimal        @db.Decimal(14, 2)
+  status        ApprovalStatus @default(PENDING)
+  note          String?        @db.VarChar(500)
+  reason        String?        @db.VarChar(500)
+  requestedById String         @map("requested_by_id") @db.Uuid
+  decidedById   String?        @map("decided_by_id") @db.Uuid
+  decidedAt     DateTime?      @map("decided_at") @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  ticket      Ticket? @relation(fields: [companyId, ticketId], references: [companyId, id], onDelete: Restrict)
+  requestedBy User    @relation("RequestedApprovals", fields: [companyId, requestedById], references: [companyId, id], onDelete: Restrict)
+  decidedBy   User?   @relation("DecidedApprovals", fields: [companyId, decidedById], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, ticketId])
+  @@index([companyId, status])
+  @@map("approvals")
+}
+
+// ---------------------------------------------------------------- Store
+
+/// How much is in the store now. Always changed together with a StockMove.
+model PartStock {
+  companyId String   @map("company_id") @db.Uuid
+  partId    String   @map("part_id") @db.Uuid
+  quantity  Decimal  @default(0) @db.Decimal(12, 2)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  part    Part    @relation(fields: [companyId, partId], references: [companyId, id], onDelete: Restrict)
+
+  @@id([companyId, partId])
+  @@map("parts_stock")
+}
+
+/// Append only. The sum of all moves of a part is its stock.
+model StockMove {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  companyId       String        @map("company_id") @db.Uuid
+  partId          String        @map("part_id") @db.Uuid
+  type            StockMoveType
+  /// Below zero when it left the store.
+  quantity        Decimal       @db.Decimal(12, 2)
+  unitPrice       Decimal?      @map("unit_price") @db.Decimal(14, 2)
+  supplierId      String?       @map("supplier_id") @db.Uuid
+  serviceReportId String?       @map("service_report_id") @db.Uuid
+  note            String?       @db.VarChar(200)
+  userId          String?       @map("user_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  part          Part           @relation(fields: [companyId, partId], references: [companyId, id], onDelete: Restrict)
+  supplier      Supplier?      @relation(fields: [companyId, supplierId], references: [companyId, id], onDelete: Restrict)
+  serviceReport ServiceReport? @relation(fields: [companyId, serviceReportId], references: [companyId, id], onDelete: Restrict)
+  user          User?          @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, partId, createdAt])
+  @@index([companyId, serviceReportId])
+  @@map("stock_transactions")
+}
+
+/// An asset that left the building, for a repair or something else.
+model GatePass {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  gatePassNo  String    @map("gate_pass_no") @db.VarChar(20)
+  assetId     String    @map("asset_id") @db.Uuid
+  supplierId  String    @map("supplier_id") @db.Uuid
+  itemNote    String?   @map("item_note") @db.VarChar(150)
+  reason      String    @db.VarChar(200)
+  carriedBy   String    @map("carried_by") @db.VarChar(100)
+  returnBy    DateTime  @map("return_by") @db.Date
+  outAt       DateTime  @default(now()) @map("out_at") @db.Timestamptz(3)
+  returnedAt  DateTime? @map("returned_at") @db.Timestamptz(3)
+  createdById String    @map("created_by") @db.Uuid
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  asset        Asset         @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+  supplier     Supplier      @relation(fields: [companyId, supplierId], references: [companyId, id], onDelete: Restrict)
+  createdBy    User          @relation(fields: [companyId, createdById], references: [companyId, id], onDelete: Restrict)
+  vendorRepair VendorRepair?
+
+  @@unique([companyId, id])
+  @@unique([companyId, gatePassNo])
+  @@index([companyId, returnedAt, returnBy])
+  @@index([companyId, assetId])
+  @@map("gate_passes")
+}
+
+/// The work of a vendor for one ticket. When it left and came back is in its gate pass.
+model VendorRepair {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  ticketId   String   @map("ticket_id") @db.Uuid
+  gatePassId String   @map("gate_pass_id") @db.Uuid
+  vendorId   String   @map("vendor_id") @db.Uuid
+  quotedCost Decimal? @map("quoted_cost") @db.Decimal(14, 2)
+  /// Set when the asset is back.
+  cost       Decimal? @db.Decimal(14, 2)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  ticket   Ticket   @relation(fields: [companyId, ticketId], references: [companyId, id], onDelete: Restrict)
+  gatePass GatePass @relation(fields: [companyId, gatePassId], references: [companyId, id], onDelete: Restrict)
+  vendor   Supplier @relation(fields: [companyId, vendorId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, gatePassId])
+  @@index([companyId, ticketId])
+  @@index([companyId, vendorId])
+  @@map("vendor_repairs")
+}
+
+// ---------------------------------------------------------------- Asset control
+
+/// A move to another department or user. The asset moves when somebody confirms it has arrived.
+model AssetTransfer {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  companyId         String         @map("company_id") @db.Uuid
+  transferNo        String         @map("transfer_no") @db.VarChar(20)
+  kind              TransferKind   @default(TRANSFER)
+  status            TransferStatus @default(PENDING)
+  assetId           String         @map("asset_id") @db.Uuid
+  fromDepartmentId  String         @map("from_department_id") @db.Uuid
+  fromLocationId    String?        @map("from_location_id") @db.Uuid
+  fromEmployeeId    String?        @map("from_employee_id") @db.Uuid
+  toBranchId        String         @map("to_branch_id") @db.Uuid
+  toDepartmentId    String         @map("to_department_id") @db.Uuid
+  toLocationId      String?        @map("to_location_id") @db.Uuid
+  toEmployeeId      String?        @map("to_employee_id") @db.Uuid
+  toStock           Boolean        @default(false) @map("to_stock")
+  /// The request it was handed out for.
+  requisitionItemId String?        @map("requisition_item_id") @db.Uuid
+  reason            String         @db.VarChar(300)
+  requestedById     String         @map("requested_by") @db.Uuid
+  decidedById       String?        @map("decided_by") @db.Uuid
+  decidedAt         DateTime?      @map("decided_at") @db.Timestamptz(3)
+  decisionNote      String?        @map("decision_note") @db.VarChar(500)
+  receivedById      String?        @map("received_by") @db.Uuid
+  receivedAt        DateTime?      @map("received_at") @db.Timestamptz(3)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  asset           Asset            @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+  fromDepartment  Department       @relation("TransferFromDepartment", fields: [companyId, fromDepartmentId], references: [companyId, id], onDelete: Restrict)
+  fromLocation    Location?        @relation("TransferFromLocation", fields: [companyId, fromLocationId], references: [companyId, id], onDelete: Restrict)
+  fromEmployee    Employee?        @relation("TransferFromEmployee", fields: [companyId, fromEmployeeId], references: [companyId, id], onDelete: Restrict)
+  toBranch        Branch           @relation(fields: [companyId, toBranchId], references: [companyId, id], onDelete: Restrict)
+  toDepartment    Department       @relation("TransferToDepartment", fields: [companyId, toDepartmentId], references: [companyId, id], onDelete: Restrict)
+  toLocation      Location?        @relation("TransferToLocation", fields: [companyId, toLocationId], references: [companyId, id], onDelete: Restrict)
+  toEmployee      Employee?        @relation("TransferToEmployee", fields: [companyId, toEmployeeId], references: [companyId, id], onDelete: Restrict)
+  requestedBy     User             @relation("RequestedTransfers", fields: [companyId, requestedById], references: [companyId, id], onDelete: Restrict)
+  decidedBy       User?            @relation("DecidedTransfers", fields: [companyId, decidedById], references: [companyId, id], onDelete: Restrict)
+  receivedBy      User?            @relation("ReceivedTransfers", fields: [companyId, receivedById], references: [companyId, id], onDelete: Restrict)
+  requisitionItem RequisitionItem? @relation(fields: [companyId, requisitionItemId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, transferNo])
+  @@index([companyId, status])
+  @@index([companyId, assetId])
+  @@index([companyId, fromEmployeeId])
+  @@index([companyId, toEmployeeId])
+  @@index([companyId, requisitionItemId])
+  @@map("asset_transfers")
+}
+
+/// An asset from the stock that somebody uses for a while, such as during a repair.
+model AssetLoan {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  companyId         String    @map("company_id") @db.Uuid
+  loanNo            String    @map("loan_no") @db.VarChar(20)
+  assetId           String    @map("asset_id") @db.Uuid
+  /// The repair it is given for.
+  ticketId          String?   @map("ticket_id") @db.Uuid
+  /// The request it was handed out for.
+  requisitionItemId String?   @map("requisition_item_id") @db.Uuid
+  departmentId      String    @map("department_id") @db.Uuid
+  employeeId        String?   @map("employee_id") @db.Uuid
+  returnBy          DateTime? @map("return_by") @db.Date
+  givenById         String    @map("given_by") @db.Uuid
+  givenAt           DateTime  @default(now()) @map("given_at") @db.Timestamptz(3)
+  receivedById      String?   @map("received_by") @db.Uuid
+  returnedAt        DateTime? @map("returned_at") @db.Timestamptz(3)
+
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  asset           Asset            @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+  ticket          Ticket?          @relation(fields: [companyId, ticketId], references: [companyId, id], onDelete: Restrict)
+  department      Department       @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+  employee        Employee?        @relation(fields: [companyId, employeeId], references: [companyId, id], onDelete: Restrict)
+  givenBy         User             @relation("GivenLoans", fields: [companyId, givenById], references: [companyId, id], onDelete: Restrict)
+  receivedBy      User?            @relation("ReceivedLoans", fields: [companyId, receivedById], references: [companyId, id], onDelete: Restrict)
+  requisitionItem RequisitionItem? @relation(fields: [companyId, requisitionItemId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, loanNo])
+  @@index([companyId, assetId])
+  @@index([companyId, ticketId])
+  @@index([companyId, employeeId])
+  @@index([companyId, requisitionItemId])
+  @@map("asset_loans")
+}
+
+/// The end of an asset. It stays in the lists, with the status SCRAPPED.
+model AssetScrap {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  companyId     String      @map("company_id") @db.Uuid
+  scrapNo       String      @map("scrap_no") @db.VarChar(20)
+  status        ScrapStatus @default(PENDING)
+  assetId       String      @map("asset_id") @db.Uuid
+  reason        ScrapReason
+  note          String?     @db.VarChar(500)
+  requestedById String      @map("requested_by") @db.Uuid
+  decidedById   String?     @map("decided_by") @db.Uuid
+  decidedAt     DateTime?   @map("decided_at") @db.Timestamptz(3)
+  decisionNote  String?     @map("decision_note") @db.VarChar(500)
+  salePrice     Decimal?    @map("sale_price") @db.Decimal(14, 2)
+  buyer         String?     @db.VarChar(150)
+  soldOn        DateTime?   @map("sold_on") @db.Date
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  asset       Asset   @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+  requestedBy User    @relation("RequestedScraps", fields: [companyId, requestedById], references: [companyId, id], onDelete: Restrict)
+  decidedBy   User?   @relation("DecidedScraps", fields: [companyId, decidedById], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, scrapNo])
+  @@index([companyId, status])
+  @@index([companyId, assetId])
+  @@map("asset_scraps")
+}
+
+// ---------------------------------------------------------------- Maintenance
+
+enum IntervalUnit {
+  DAY
+  WEEK
+  MONTH
+}
+
+model MaintenanceSchedule {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  companyId    String       @map("company_id") @db.Uuid
+  assetId      String       @map("asset_id") @db.Uuid
+  title        String       @db.VarChar(150)
+  instructions String?      @db.VarChar(500)
+  every        Int
+  unit         IntervalUnit
+  /// The turns are counted from this day.
+  startOn      DateTime     @map("start_on") @db.Date
+  nextOn       DateTime     @map("next_on") @db.Date
+  technicianId String?      @map("technician_id") @db.Uuid
+  isActive     Boolean      @default(true) @map("is_active")
+  /// Its tickets are raised in the name of this user.
+  createdById  String       @map("created_by") @db.Uuid
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  asset      Asset    @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+  technician User?    @relation("ServicedSchedules", fields: [companyId, technicianId], references: [companyId, id], onDelete: Restrict)
+  createdBy  User     @relation("CreatedSchedules", fields: [companyId, createdById], references: [companyId, id], onDelete: Restrict)
+  tickets    Ticket[]
+
+  @@unique([companyId, id])
+  @@index([companyId, assetId])
+  @@index([companyId, isActive, nextOn])
+  @@map("maintenance_schedules")
+}
+
+// ---------------------------------------------------------------- Physical audit
+
+enum PhysicalAuditStatus {
+  OPEN
+  CLOSED
+  CANCELLED
+}
+
+enum AuditResult {
+  FOUND
+  WRONG_PLACE
+  MISSING
+}
+
+/// Somebody walks around and scans what is really there.
+model PhysicalAudit {
+  id           String              @id @default(uuid(7)) @db.Uuid
+  companyId    String              @map("company_id") @db.Uuid
+  auditNo      String              @map("audit_no") @db.VarChar(20)
+  title        String              @db.VarChar(150)
+  status       PhysicalAuditStatus @default(OPEN)
+  branchId     String?             @map("branch_id") @db.Uuid
+  departmentId String?             @map("department_id") @db.Uuid
+  locationId   String?             @map("location_id") @db.Uuid
+  categoryId   String?             @map("category_id") @db.Uuid
+  createdById  String              @map("created_by") @db.Uuid
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  closedById   String?             @map("closed_by") @db.Uuid
+  closedAt     DateTime?           @map("closed_at") @db.Timestamptz(3)
+
+  company    Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  branch     Branch?             @relation(fields: [companyId, branchId], references: [companyId, id], onDelete: Restrict)
+  department Department?         @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+  location   Location?           @relation(fields: [companyId, locationId], references: [companyId, id], onDelete: Restrict)
+  category   Category?           @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: Restrict)
+  createdBy  User                @relation("CreatedAudits", fields: [companyId, createdById], references: [companyId, id], onDelete: Restrict)
+  closedBy   User?               @relation("ClosedAudits", fields: [companyId, closedById], references: [companyId, id], onDelete: Restrict)
+  items      PhysicalAuditItem[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, auditNo])
+  @@map("physical_audits")
+}
+
+model PhysicalAuditItem {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  companyId         String       @map("company_id") @db.Uuid
+  auditId           String       @map("audit_id") @db.Uuid
+  assetId           String       @map("asset_id") @db.Uuid
+  /// False when it was scanned but not on the list.
+  isExpected        Boolean      @default(true) @map("is_expected")
+  /// Where it should be, as it was when the audit began.
+  departmentId      String       @map("department_id") @db.Uuid
+  locationId        String?      @map("location_id") @db.Uuid
+  result            AuditResult?
+  foundDepartmentId String?      @map("found_department_id") @db.Uuid
+  foundLocationId   String?      @map("found_location_id") @db.Uuid
+  gatePassNo        String?      @map("gate_pass_no") @db.VarChar(20)
+  scannedById       String?      @map("scanned_by") @db.Uuid
+  scannedAt         DateTime?    @map("scanned_at") @db.Timestamptz(3)
+
+  company         Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  audit           PhysicalAudit @relation(fields: [companyId, auditId], references: [companyId, id], onDelete: Restrict)
+  asset           Asset         @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+  department      Department    @relation("AuditDepartment", fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+  location        Location?     @relation("AuditLocation", fields: [companyId, locationId], references: [companyId, id], onDelete: Restrict)
+  foundDepartment Department?   @relation("AuditFoundDepartment", fields: [companyId, foundDepartmentId], references: [companyId, id], onDelete: Restrict)
+  foundLocation   Location?     @relation("AuditFoundLocation", fields: [companyId, foundLocationId], references: [companyId, id], onDelete: Restrict)
+  scannedBy       User?         @relation(fields: [companyId, scannedById], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([auditId, assetId])
+  @@index([companyId, auditId, result])
+  @@index([companyId, assetId])
+  @@map("physical_audit_items")
+}
+
+// ---------------------------------------------------------------- Requisition
+
+enum RequisitionKind {
+  PERMANENT
+  LOAN
+}
+
+enum RequisitionStatus {
+  PENDING
+  APPROVED
+  DONE
+  REJECTED
+  CANCELLED
+}
+
+/// Somebody asks for assets. After the approval the store hands them out.
+model Requisition {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  companyId     String            @map("company_id") @db.Uuid
+  requisitionNo String            @map("requisition_no") @db.VarChar(20)
+  kind          RequisitionKind
+  status        RequisitionStatus @default(PENDING)
+  departmentId  String            @map("department_id") @db.Uuid
+  employeeId    String?           @map("employee_id") @db.Uuid
+  reason        String            @db.VarChar(300)
+  returnBy      DateTime?         @map("return_by") @db.Date
+  requestedById String            @map("requested_by") @db.Uuid
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedById   String?           @map("decided_by") @db.Uuid
+  decidedAt     DateTime?         @map("decided_at") @db.Timestamptz(3)
+  decisionNote  String?           @map("decision_note") @db.VarChar(500)
+  finishNote    String?           @map("finish_note") @db.VarChar(300)
+
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  department  Department        @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+  employee    Employee?         @relation(fields: [companyId, employeeId], references: [companyId, id], onDelete: Restrict)
+  requestedBy User              @relation("RequestedRequisitions", fields: [companyId, requestedById], references: [companyId, id], onDelete: Restrict)
+  decidedBy   User?             @relation("DecidedRequisitions", fields: [companyId, decidedById], references: [companyId, id], onDelete: Restrict)
+  items       RequisitionItem[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, requisitionNo])
+  @@index([companyId, status])
+  @@index([companyId, requestedById])
+  @@map("requisitions")
+}
+
+model RequisitionItem {
+  id            String @id @default(uuid(7)) @db.Uuid
+  companyId     String @map("company_id") @db.Uuid
+  requisitionId String @map("requisition_id") @db.Uuid
+  categoryId    String @map("category_id") @db.Uuid
+  quantity      Int
+
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  requisition Requisition     @relation(fields: [companyId, requisitionId], references: [companyId, id], onDelete: Restrict)
+  category    Category        @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: Restrict)
+  /// What was handed out for it: a transfer when it is for good, a loan when it comes back.
+  transfers   AssetTransfer[]
+  loans       AssetLoan[]
+
+  @@unique([companyId, id])
+  @@unique([requisitionId, categoryId])
+  @@map("requisition_items")
+}
+
+// ---------------------------------------------------------------- Software licenses
+
+model SoftwareLicense {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  name        String    @db.VarChar(150)
+  supplierId  String?   @map("supplier_id") @db.Uuid
+  seats       Int
+  purchasedOn DateTime? @map("purchased_on") @db.Date
+  expiresOn   DateTime? @map("expires_on") @db.Date
+  cost        Decimal?  @db.Decimal(14, 2)
+  /// Encrypted with ENCRYPTION_KEY.
+  licenseKey  String?   @map("license_key")
+  note        String?   @db.VarChar(500)
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company     Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  supplier    Supplier?           @relation(fields: [companyId, supplierId], references: [companyId, id], onDelete: Restrict)
+  assignments LicenseAssignment[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, name])
+  @@index([companyId, expiresOn])
+  @@map("software_licenses")
+}
+
+/// One copy in use, by a person, on a computer, or both.
+model LicenseAssignment {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  companyId  String    @map("company_id") @db.Uuid
+  licenseId  String    @map("license_id") @db.Uuid
+  employeeId String?   @map("employee_id") @db.Uuid
+  assetId    String?   @map("asset_id") @db.Uuid
+  givenById  String    @map("given_by") @db.Uuid
+  givenAt    DateTime  @default(now()) @map("given_at") @db.Timestamptz(3)
+  endedAt    DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  license  SoftwareLicense @relation(fields: [companyId, licenseId], references: [companyId, id], onDelete: Restrict)
+  employee Employee?       @relation(fields: [companyId, employeeId], references: [companyId, id], onDelete: Restrict)
+  asset    Asset?          @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
+  givenBy  User            @relation(fields: [companyId, givenById], references: [companyId, id], onDelete: Restrict)
+
+  @@index([companyId, licenseId, endedAt])
+  @@index([companyId, employeeId])
+  @@index([companyId, assetId])
+  @@map("license_assignments")
+}
+
+// ---------------------------------------------------------------- Alerts and budget
+
+enum NotificationChannel {
+  EMAIL
+  TELEGRAM
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// Saved together with what it tells about, and sent a moment later. So a mail server that is down
+/// stops nobody, and nothing is told that did not happen.
+model Notification {
+  id        String              @id @default(uuid(7)) @db.Uuid
+  companyId String              @map("company_id") @db.Uuid
+  /// Null for an address that belongs to no user.
+  userId    String?             @map("user_id") @db.Uuid
+  channel   NotificationChannel
+  /// Email address or Telegram chat.
+  recipient String              @db.VarChar(254)
+  subject   String              @db.VarChar(200)
+  body      String              @db.VarChar(4000)
+  /// Page of the web app, such as /tickets/TKT-00012.
+  path      String?             @db.VarChar(200)
+  fileName  String?             @map("file_name") @db.VarChar(100)
+  fileKey   String?             @map("file_key") @db.VarChar(200)
+  /// For what must go out once, such as the summary of a month.
+  onceKey   String?             @map("once_key") @db.VarChar(320)
+  status    NotificationStatus  @default(PENDING)
+  attempts  Int                 @default(0)
+  /// Also the lock: whoever sends it moves this forward first.
+  sendAfter DateTime            @default(now()) @map("send_after") @db.Timestamptz(3)
+  lastError String?             @map("last_error") @db.VarChar(300)
+  sentAt    DateTime?           @map("sent_at") @db.Timestamptz(3)
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User?   @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, onceKey])
+  @@index([companyId, status, sendAfter])
+  @@index([companyId, userId, createdAt])
+  @@map("notifications")
+}
+
+/// FR-40: what a department may spend on repairs in one budget year.
+model DepartmentBudget {
+  companyId    String   @map("company_id") @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  /// The calendar year in which the budget year starts.
+  year         Int
+  /// Null when it was taken back.
+  amount       Decimal? @db.Decimal(14, 2)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  department Department @relation(fields: [companyId, departmentId], references: [companyId, id], onDelete: Restrict)
+
+  @@id([companyId, departmentId, year])
+  @@map("department_budgets")
+}
+
+// ---------------------------------------------------------------- System
+
+/// Append only: the API role may insert and read, never change or delete.
+model AuditLog {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  action    String   @db.VarChar(40)
+  entity    String   @db.VarChar(40)
+  entityId  String?  @map("entity_id") @db.VarChar(60)
+  before    Json?
+  after     Json?
+  ipAddress String?  @map("ip_address") @db.VarChar(45)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, entity, entityId])
+  @@map("audit_logs")
+}
+
+/// Backups cover the whole server, so this table has no company_id.
+model BackupLog {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  status       BackupStatus
+  fileKey      String?      @map("file_key") @db.VarChar(200)
+  sizeBytes    BigInt?      @map("size_bytes")
+  errorMessage String?      @map("error_message")
+  startedAt    DateTime     @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt   DateTime?    @map("finished_at") @db.Timestamptz(3)
+
+  @@index([startedAt])
+  @@map("backup_logs")
+}

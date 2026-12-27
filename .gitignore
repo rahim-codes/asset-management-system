@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.next/
+.data/
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.*
+!.env.example
+apps/api/src/generated/
+apps/api/storage/
+*.log

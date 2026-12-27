@@ -1,0 +1,20 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/dev-db
+
+# One version of each shared library for the whole repository.
+catalog:
+  '@types/node': ^24.0.0
+  typescript: ~6.0.2
+  vitest: ^4.1.2
+  zod: ^4.6.7
+
+# Only these packages may run their own scripts during install.
+onlyBuiltDependencies:
+  - '@embedded-postgres/darwin-arm64'
+  - '@embedded-postgres/linux-x64'
+  - '@embedded-postgres/windows-x64'
+  - '@prisma/engines'
+  - esbuild
+  - prisma

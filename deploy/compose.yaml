@@ -1,0 +1,149 @@
+# The whole system on one server. First "sh deploy/setup.sh", then see deploy/README.md.
+name: ams
+
+x-restart: &restart
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: '5' }
+
+x-api: &api
+  image: ams-api
+  init: true
+  networks: [inside]
+  pull_policy: never
+  environment: &api-env
+    NODE_ENV: production
+    WEB_ORIGINS: https://${DOMAIN:?run setup.sh first}
+    DATABASE_URL: postgresql://asset_app:${APP_DB_PASSWORD:?}@postgres:5432/${DB_NAME:-ams}
+    STORAGE_DIR: /data/storage
+    JWT_SECRET: ${JWT_SECRET:?}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
+    SMTP_URL: ${SMTP_URL:-}
+    MAIL_FROM: ${MAIL_FROM:-}
+    TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
+    STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
+    STORAGE_S3_REGION: ${STORAGE_S3_REGION:-}
+    STORAGE_S3_KEY_ID: ${STORAGE_S3_KEY_ID:-}
+    STORAGE_S3_SECRET: ${STORAGE_S3_SECRET:-}
+
+# Only these may do everything in the database. The running API may not.
+x-owner-env: &owner-env
+  <<: *api-env
+  DATABASE_ADMIN_URL: postgresql://postgres:${OWNER_DB_PASSWORD:?}@postgres:5432/${DB_NAME:-ams}
+  BACKUP_DIR: /data/backups
+  BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+  BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+  BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+  BACKUP_S3_KEY_ID: ${BACKUP_S3_KEY_ID:-}
+  BACKUP_S3_SECRET: ${BACKUP_S3_SECRET:-}
+
+services:
+  postgres:
+    <<: *restart
+    image: postgres:18-bookworm
+    networks: [inside]
+    shm_size: 256m
+    environment:
+      POSTGRES_PASSWORD: ${OWNER_DB_PASSWORD:?}
+      POSTGRES_DB: ams
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # By address: while the first start is still preparing, only the local socket answers.
+      test: pg_isready -h 127.0.0.1 -U postgres -d ams
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Brings the tables up to date, then stops. The API waits for it.
+  migrate:
+    <<: *api
+    build: &build
+      context: ..
+      target: api
+      args:
+        PUBLIC_URL: https://${DOMAIN}
+    command: node node_modules/prisma/build/index.js migrate deploy
+    environment: *owner-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: [*api, *restart]
+    networks: [inside, internet]
+    volumes: [storage:/data/storage]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: node -e "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 40s
+
+  backup:
+    <<: [*api, *restart]
+    networks: [inside, internet]
+    command: node dist/backup/main.js daily
+    environment: *owner-env
+    volumes: [storage:/data/storage, backups:/data/backups]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    <<: *restart
+    image: ams-web
+    init: true
+    build: { <<: *build, target: web }
+    networks: [inside]
+    depends_on:
+      api: { condition: service_healthy }
+
+  nginx:
+    <<: *restart
+    image: nginx:stable
+    networks: [inside, internet]
+    ports: ['80:80', '443:443']
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./nginx:/etc/nginx/templates:ro
+      - certificates:/etc/letsencrypt:ro
+      - challenges:/var/www/certbot:ro
+    # Twice a day it takes over a renewed certificate.
+    command:
+      - sh
+      - -c
+      - |
+        (while sleep 12h; do nginx -s reload; done) &
+        exec /docker-entrypoint.sh nginx -g 'daemon off;'
+    depends_on: [web, api]
+
+  certbot:
+    <<: *restart
+    image: certbot/certbot
+    networks: [internet]
+    volumes:
+      - certificates:/etc/letsencrypt
+      - challenges:/var/www/certbot
+    entrypoint:
+      - sh
+      - -c
+      - |
+        trap exit TERM
+        while :; do certbot renew --quiet --webroot -w /var/www/certbot; sleep 12h & wait $$!; done
+
+networks:
+  # No way in or out: the database can not be reached from the internet.
+  inside: { internal: true }
+  internet:
+
+volumes:
+  database:
+  storage:
+  backups:
+  certificates:
+  challenges:

@@ -1,0 +1,105 @@
+@import 'tailwindcss';
+
+/*
+ * One place for every color. light-dark() picks the value from color-scheme,
+ * so components never need a "dark:" class.
+ */
+:root {
+  color-scheme: light;
+
+  --canvas: light-dark(#f2f2f0, #0c1719);
+  --surface: light-dark(#ffffff, #142427);
+  --surface-muted: light-dark(#e3e8e7, #1c3033);
+  --ink: light-dark(#12262b, #e8efef);
+  --ink-muted: light-dark(#54676b, #9db0b3);
+  --line: light-dark(#dfe4e4, #27393d);
+  --line-strong: light-dark(#8b9c9f, #5c7276);
+
+  --brand: light-dark(#0b5560, #2b8794);
+  --brand-hover: light-dark(#084650, #247682);
+  --brand-ink: light-dark(#0b5560, #7cc6d0);
+  --brand-soft: light-dark(#dceaea, #17393f);
+  --on-brand: #ffffff;
+
+  --danger-ink: light-dark(#b8400d, #ff9d6b);
+  --danger-soft: light-dark(#fddfd0, #46240f);
+
+  /* The side panel is dark in both themes. */
+  --panel: light-dark(#08343c, #0a2529);
+  --panel-ink: #dbe8e9;
+  --panel-muted: #a5bfc3;
+  --panel-line: #3a6067;
+  --panel-hover: light-dark(#10444d, #123238);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+[data-theme='system'] {
+  color-scheme: light dark;
+}
+
+/* Print, PDF and stickers are always on white paper (FR-42). */
+@media print {
+  :root,
+  [data-theme] {
+    color-scheme: light;
+  }
+}
+
+/* Stickers fill the whole A4 sheet, so the printer adds no margin of its own. */
+@page sticker-sheet {
+  size: A4;
+  margin: 0;
+}
+
+@page report-wide {
+  size: A4 landscape;
+  margin: 12mm;
+}
+
+@page report-sheet {
+  size: A4;
+  margin: 14mm;
+}
+
+@theme inline {
+  --font-sans: var(--font-anek), 'Noto Sans Bengali', system-ui, sans-serif;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-on-brand: var(--on-brand);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-panel: var(--panel);
+  --color-panel-ink: var(--panel-ink);
+  --color-panel-muted: var(--panel-muted);
+  --color-panel-line: var(--panel-line);
+  --color-panel-hover: var(--panel-hover);
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+  }
+
+  button:not(:disabled),
+  label:has(input:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-ink);
+    outline-offset: 2px;
+  }
+}
