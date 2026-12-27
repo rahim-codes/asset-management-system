@@ -10,3 +10,4 @@ next-env.d.ts
 apps/api/src/generated/
 apps/api/storage/
 *.log
+.vercel

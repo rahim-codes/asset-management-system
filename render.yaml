@@ -1,0 +1,29 @@
+# The API of the online demo on Render. See deploy/README.md, "Free demo".
+services:
+  - type: web
+    name: asset-management-api
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: 'off'
+    buildCommand: >-
+      npx --yes pnpm@10.34.10 install --frozen-lockfile --prod=false --filter @ams/api... &&
+      npx --yes pnpm@10.34.10 --filter @ams/shared build &&
+      npx --yes pnpm@10.34.10 --filter @ams/api build
+    startCommand: cd apps/api && node dist/main.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NODE_ENV
+        value: production
+      - key: WEB_ORIGINS
+        value: https://rahimvi-assets.vercel.app
+      - key: JWT_SECRET
+        generateValue: true
+      # Typed in on Render, never saved here.
+      - key: DATABASE_URL
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false

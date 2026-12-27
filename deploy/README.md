@@ -96,3 +96,16 @@ docker compose logs --tail 100 api      # or web, nginx, backup, migrate, certbo
   the hourly work runs inside the API. For that reason run only one `api` container.
 - Photos and invoices are on the disk of the server. `STORAGE_S3_...` keeps them in a bucket instead.
   Choose that before the first use: existing files are not moved by themselves.
+
+## Free demo without a server
+
+Only to show the system, never for real data: Vercel (web), Render (API) and Neon (PostgreSQL).
+
+| Part   | Settings                                                                                      |
+| ------ | --------------------------------------------------------------------------------------------- |
+| Neon   | Use the address without `-pooler`. The role `asset_app` must exist before the migrations run. |
+| Render | `render.yaml`. `DATABASE_URL` is the one of `asset_app`, never of the owner.                  |
+| Vercel | Root directory `apps/web`. `API_URL` is the address on Render, needed when it builds.         |
+
+The free API stops after some quiet minutes, so the first page is slow then and alerts wait.
+Uploaded files are lost at each restart unless `STORAGE_S3_...` is set, and there is no daily backup.
