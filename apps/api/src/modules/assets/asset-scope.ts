@@ -23,8 +23,11 @@ export async function assetScope(tx: Tx, user: SessionUser): Promise<Prisma.Asse
         where: { companyId_id: { companyId, id: user.id } },
         select: { employeeId: true },
       });
+      // The assets of their tickets too: a technician must see the machine they repair.
+      const own: Prisma.AssetWhereInput[] = [{ tickets: { some: { assignedToId: user.id } } }];
       // A user who is not linked to an employee has no asset. A null filter would show all unused ones.
-      return employeeId ? { companyId, employeeId } : { companyId, id: { in: [] } };
+      if (employeeId) own.push({ employeeId });
+      return { companyId, OR: own };
     }
   }
 }
