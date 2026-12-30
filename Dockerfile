@@ -10,6 +10,7 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY packages/messages/package.json packages/messages/
 COPY packages/shared/package.json packages/shared/
 COPY tools/dev-db/package.json tools/dev-db/
 RUN pnpm install --frozen-lockfile

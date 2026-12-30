@@ -1,7 +1,7 @@
 import type { PermissionKey, SessionUser } from '@ams/shared';
 import { Injectable } from '@nestjs/common';
 import type { Tx } from '../../database/database.service.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import type { NotificationChannel, Prisma } from '../../generated/prisma/client.js';
 import { departmentIdsOf } from '../assets/asset-scope.js';
 import { SessionUserService } from '../auth/session-user.service.js';
 import { ALERT_TEXTS, type AlertEvent, type AlertFacts } from './alert-texts.js';
@@ -31,8 +31,8 @@ export class NotificationsService {
     private readonly telegram: TelegramChannel,
   ) {}
 
-  /** False on a server without mail and Telegram. Then nothing has to be looked up. */
-  get isReady(): boolean {
+  /** False on a server without mail and Telegram. Then alerts only reach the mobile app. */
+  get canSendOut(): boolean {
     return this.mail.isReady || this.telegram.isReady;
   }
 
@@ -47,7 +47,6 @@ export class NotificationsService {
     permission: PermissionKey,
     departmentIds: string[],
   ): Promise<string[]> {
-    if (!this.isReady) return [];
     const found: string[] = [];
     for (const user of await this.sessions.listInTx(tx, companyId)) {
       if (!user.permissions.includes(permission)) continue;
@@ -71,7 +70,7 @@ export class NotificationsService {
     extra: Extra = {},
   ): Promise<void> {
     const ids = [...new Set(userIds.filter((id) => typeof id === 'string'))];
-    if (!this.isReady || ids.length === 0) return;
+    if (ids.length === 0) return;
     const users = await tx.user.findMany({
       where: { companyId, id: { in: ids }, isActive: true },
       select: { id: true, email: true, emailAlerts: true, telegramChatId: true, locale: true },
@@ -79,7 +78,7 @@ export class NotificationsService {
     const rows = users.flatMap((user) => {
       const text = this.write(companyId, event, facts, user.locale, extra);
       const list: Prisma.NotificationCreateManyInput[] = [];
-      const add = (channel: 'EMAIL' | 'TELEGRAM', recipient: string) =>
+      const add = (channel: NotificationChannel, recipient: string) =>
         list.push({
           ...text,
           userId: user.id,
@@ -87,6 +86,7 @@ export class NotificationsService {
           recipient,
           onceKey: extra.once && `${extra.once}:${channel}:${user.id}`,
         });
+      add('APP', '');
       if (this.mail.isReady && user.emailAlerts && user.email) add('EMAIL', user.email);
       if (this.telegram.isReady && user.telegramChatId) add('TELEGRAM', user.telegramChatId);
       return list;

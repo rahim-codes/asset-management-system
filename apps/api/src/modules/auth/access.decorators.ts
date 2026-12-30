@@ -1,6 +1,7 @@
 import type { PermissionKey, SessionUser, SystemRole } from '@ams/shared';
 import { createParamDecorator, SetMetadata, type ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
+import { AppException } from '../../common/app-exception.js';
 import type { Actor } from '../audit/audit.service.js';
 
 export type AccessRule =
@@ -24,6 +25,7 @@ export const OnlyRole = (key: SystemRole) => setRule({ kind: 'role', key });
 
 export interface AuthenticatedRequest extends Request {
   user?: SessionUser;
+  sessionId?: string | null;
 }
 
 const readRequest = (context: ExecutionContext) => {
@@ -35,6 +37,14 @@ const readRequest = (context: ExecutionContext) => {
 export const CurrentUser = createParamDecorator(
   (_: unknown, context: ExecutionContext): SessionUser => readRequest(context).user,
 );
+
+/** This one sign-in, on one device. */
+export const CurrentSessionId = createParamDecorator((_: unknown, context: ExecutionContext) => {
+  const { sessionId } = context.switchToHttp().getRequest<AuthenticatedRequest>();
+  // An older access token does not know it. The client refreshes and tries again.
+  if (!sessionId) throw new AppException('UNAUTHENTICATED');
+  return sessionId;
+});
 
 /** The signed-in user with what the audit log needs. */
 export const CurrentActor = createParamDecorator((_: unknown, context: ExecutionContext): Actor => {

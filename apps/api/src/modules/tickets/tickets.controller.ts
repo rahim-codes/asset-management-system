@@ -8,7 +8,7 @@ import {
   optionalNoteSchema,
   serviceReportSchema,
   ticketNoteSchema,
-  ticketPhotoTypeSchema,
+  ticketPhotoSchema,
   waitTicketSchema,
   type AssignTicketInput,
   type BoardQuery,
@@ -20,7 +20,7 @@ import {
   type ServiceReportInput,
   type SessionUser,
   type TicketNoteInput,
-  type TicketPhotoType,
+  type TicketPhotoInput,
   type WaitTicketInput,
 } from '@ams/shared';
 import {
@@ -227,10 +227,10 @@ export class TicketsController {
   addPhoto(
     @CurrentActor() actor: Actor,
     @Id() id: string,
-    @Body(new ZodPipe(ticketPhotoTypeSchema)) { type }: { type: TicketPhotoType },
+    @Body(new ZodPipe(ticketPhotoSchema)) input: TicketPhotoInput,
     @UploadedFile() file: UploadedDocument | undefined,
   ) {
-    return this.photos.add(actor, id, type, file);
+    return this.photos.add(actor, id, input, file);
   }
 
   /** For who repairs. Others have no use for it. */

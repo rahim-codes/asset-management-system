@@ -16,7 +16,6 @@ export class TicketAlertsService {
   constructor(private readonly notifications: NotificationsService) {}
 
   async tell(tx: Tx, companyId: string, id: string, { event, userId, note }: TicketNews) {
-    if (!this.notifications.isReady) return;
     const name = { select: { name: true } } as const;
     const ticket = await tx.ticket.findUniqueOrThrow({
       where: { companyId_id: { companyId, id } },

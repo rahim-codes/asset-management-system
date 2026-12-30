@@ -1,5 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import type { AlertSettingsInput, MyAlerts, SessionUser, TelegramLink } from '@ams/shared';
+import {
+  ALERT_CHANNELS,
+  type AlertChannel,
+  type AlertSettingsInput,
+  type AppAlerts,
+  type MyAlerts,
+  type SessionUser,
+  type TelegramLink,
+} from '@ams/shared';
 import { Injectable } from '@nestjs/common';
 import { AppException } from '../../common/app-exception.js';
 import { CryptoService } from '../../common/crypto.service.js';
@@ -10,6 +18,8 @@ import { TelegramChannel } from './telegram.channel.js';
 
 const LINK_MINUTES = 15;
 const RECENT = 10;
+/** Older ones help nobody on a phone. */
+const IN_APP = 50;
 const UUID_BYTES = 16;
 
 const toUuid = (bytes: Buffer) =>
@@ -31,7 +41,7 @@ export class MyAlertsService {
     return this.db.forCompany(companyId, async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { companyId_id: { companyId, id } } });
       const recent = await tx.notification.findMany({
-        where: { companyId, userId: id },
+        where: { companyId, userId: id, channel: { in: [...ALERT_CHANNELS] } },
         select: { id: true, channel: true, subject: true, status: true, createdAt: true },
         orderBy: { createdAt: 'desc' },
         take: RECENT,
@@ -39,9 +49,57 @@ export class MyAlertsService {
       return {
         email: { isReady: this.mail.isReady, address: user.email, isOn: user.emailAlerts },
         telegram: { isReady: this.telegram.isReady, isConnected: user.telegramChatId !== null },
-        recent: recent.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
+        recent: recent.map((row) => ({
+          ...row,
+          channel: row.channel as AlertChannel,
+          createdAt: row.createdAt.toISOString(),
+        })),
       };
     });
+  }
+
+  /** MB-09: the list in the mobile app. */
+  findForApp({ id, company }: SessionUser): Promise<AppAlerts> {
+    const where = { companyId: company.id, userId: id, channel: 'APP' as const };
+    return this.db.forCompany(company.id, async (tx) => {
+      const rows = await tx.notification.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: IN_APP,
+      });
+      return {
+        unread: await tx.notification.count({ where: { ...where, readAt: null } }),
+        items: rows.map(({ id, subject, body, path, readAt, createdAt }) => ({
+          id,
+          subject,
+          body,
+          path,
+          isRead: readAt !== null,
+          createdAt: createdAt.toISOString(),
+        })),
+      };
+    });
+  }
+
+  async markRead({ id, company }: SessionUser): Promise<void> {
+    await this.db.forCompany(company.id, (tx) =>
+      tx.notification.updateMany({
+        where: { companyId: company.id, userId: id, channel: 'APP', readAt: null },
+        data: { readAt: new Date() },
+      }),
+    );
+  }
+
+  /** The phone calls this after each start. The next user of the same phone takes it over. */
+  async saveDevice({ id, company }: SessionUser, sessionId: string, pushToken: string) {
+    const owner = { userId: id, sessionId };
+    await this.db.forCompany(company.id, (tx) =>
+      tx.mobileDevice.upsert({
+        where: { companyId_pushToken: { companyId: company.id, pushToken } },
+        create: { ...owner, companyId: company.id, pushToken },
+        update: owner,
+      }),
+    );
   }
 
   async update({ id, company }: SessionUser, { emailAlerts }: AlertSettingsInput): Promise<void> {
@@ -95,7 +153,7 @@ export class MyAlertsService {
   }
 
   async sendTest({ id, company }: SessionUser): Promise<void> {
-    if (!this.notifications.isReady) throw new AppException('NOT_POSSIBLE_NOW');
+    if (!this.notifications.canSendOut) throw new AppException('NOT_POSSIBLE_NOW');
     await this.db.forCompany(company.id, (tx) =>
       this.notifications.tell(tx, company.id, [id], 'TEST', {}, { path: '/my-alerts' }),
     );

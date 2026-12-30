@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  ApiError,
   newTicketSchema,
+  problemsFor,
   type NewTicketInput,
   type TicketAsset,
   type TicketAssetOption,
@@ -21,7 +23,7 @@ import { SelectField } from '@/components/ui/select-field';
 import { TextArea } from '@/components/ui/text-area';
 import { AssetPicker, type AssetSource } from '@/features/assets/asset-picker';
 import { useLocalName, useMasterOptions } from '@/features/setup/use-master';
-import { api, ApiError } from '@/lib/api-client';
+import { api } from '@/lib/api-client';
 import { formatDate } from '@/lib/format';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { ticketPage, TICKETS_PATH, uploadTicketPhoto, useRefreshTickets } from './ticket-api';
@@ -77,14 +79,7 @@ function TicketForm({ asset }: { asset: TicketAsset }) {
   const [photo, setPhoto] = useState<File | null>(null);
   const [isChecked, setIsChecked] = useState(false);
 
-  // Problems of this kind of asset first, then the general ones, and "Other" at the end.
-  const possible = problems
-    .filter(({ categoryId }) => !categoryId || categoryId === asset.categoryId)
-    .sort(
-      (a, b) =>
-        Number(a.isOther ?? false) - Number(b.isOther ?? false) ||
-        Number(!a.categoryId) - Number(!b.categoryId),
-    );
+  const possible = problemsFor(asset.categoryId, problems);
   const isOther = possible.find(({ id }) => id === problemTypeId)?.isOther ?? false;
   const problemError = isChecked && !problemTypeId ? t('form.required') : undefined;
   const descriptionError =

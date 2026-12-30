@@ -11,3 +11,4 @@
 apps/api/src/generated
 apps/api/storage
 deploy
+apps/mobile

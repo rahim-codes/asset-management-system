@@ -1,6 +1,6 @@
 'use client';
 
-import { canManageTickets, type Dashboard } from '@ams/shared';
+import { canManageTickets, onlyRaisesTickets, type Dashboard } from '@ams/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
@@ -39,9 +39,6 @@ export function DashboardScreen() {
   });
   if (!user) return null;
   const mayAssign = canManageTickets(user);
-  // People who only report problems: the repair is done when they say so.
-  const raisesTickets =
-    can('tickets.add') && !can('service_reports.add') && user.role.dataScope !== 'ALL';
   const worksInStore = can('parts_stock.add');
 
   return (
@@ -77,7 +74,7 @@ export function DashboardScreen() {
           {can('service_reports.approve') && (
             <WaitingPanel title={t('needApproval')} status="WAITING_APPROVAL" />
           )}
-          {raisesTickets && <WaitingPanel title={t('needCheck')} status="RESOLVED" />}
+          {onlyRaisesTickets(user) && <WaitingPanel title={t('needCheck')} status="RESOLVED" />}
           {worksInStore && !data.assets && <StorePanels />}
           {data.assets && <AssetNumbers assets={data.assets} repairCosts={data.repairCosts} />}
           <div className={cn('grid items-start gap-5', data.assets && 'xl:grid-cols-[3fr_2fr]')}>

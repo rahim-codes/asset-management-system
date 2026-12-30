@@ -1,8 +1,14 @@
 import {
+  ApiError,
+  EMPTY_REPORT_PART,
+  reportPartOptions,
+  reportTotal,
   serviceReportSchema,
+  toReportForm,
+  type ReportFormInput,
+  type ReportPartOption,
   type ServiceReport,
   type ServiceReportInput,
-  type StockOption,
   type TicketDetail,
 } from '@ams/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -11,7 +17,6 @@ import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { useFieldArray, useForm, useWatch, type Control } from 'react-hook-form';
-import type { z } from 'zod';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { SelectField } from '@/components/ui/select-field';
@@ -19,33 +24,12 @@ import { TextArea } from '@/components/ui/text-area';
 import { TextField } from '@/components/ui/text-field';
 import { useStockOptions } from '@/features/parts-stock/stock-api';
 import { useLocalName } from '@/features/setup/use-master';
-import { api, ApiError } from '@/lib/api-client';
+import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { NoteDialog } from './step-dialogs';
 import { TICKETS_PATH, useRefreshTickets } from './ticket-api';
 import { TicketPhotos } from './ticket-photos';
-
-type FormValues = z.input<typeof serviceReportSchema>;
-
-const EMPTY_PART = { partId: '', description: '', quantity: '1', unitPrice: '' };
-
-const toFormValues = (report: ServiceReport): FormValues => ({
-  diagnosis: report.diagnosis ?? '',
-  workDone: report.workDone ?? '',
-  labourCost: report.labourCost,
-  otherCost: report.otherCost,
-  otherCostNote: report.otherCostNote ?? '',
-  parts: report.parts.map(({ partId, name, quantity, unitPrice }) => ({
-    partId: partId ?? '',
-    description: partId ? '' : name,
-    quantity,
-    unitPrice,
-  })),
-});
-
-const toNumber = (value: unknown) => Number(value) || 0;
-const round = (value: number) => Math.round(value * 100) / 100;
 
 /** FR-17. Saved as often as the technician likes. Finishing sends it to the user. */
 export function ReportForm({ ticket, report }: { ticket: TicketDetail; report: ServiceReport }) {
@@ -56,7 +40,7 @@ export function ReportForm({ ticket, report }: { ticket: TicketDetail; report: S
       <h2 className="text-lg font-bold">{t('reportTitle', { reportNo: report.reportNo })}</h2>
       {/* A select box can only show a saved part it has an option for. */}
       {parts ? (
-        <Form ticket={ticket} report={report} parts={withSaved(parts, report)} />
+        <Form ticket={ticket} report={report} parts={reportPartOptions(parts, report.parts)} />
       ) : (
         <p role="status">{t('loading')}</p>
       )}
@@ -65,19 +49,10 @@ export function ReportForm({ ticket, report }: { ticket: TicketDetail; report: S
   );
 }
 
-/** Keeps a part of this report in the list after it was switched off in Setup. */
-type PartOption = Pick<StockOption, 'id' | 'name' | 'nameBn'> & Partial<StockOption>;
-const withSaved = (parts: StockOption[], report: ServiceReport): PartOption[] => [
-  ...parts,
-  ...report.parts.flatMap(({ partId, name, nameBn }) =>
-    partId && !parts.some(({ id }) => id === partId) ? [{ id: partId, name, nameBn }] : [],
-  ),
-];
-
 interface FormProps {
   ticket: TicketDetail;
   report: ServiceReport;
-  parts: PartOption[];
+  parts: ReportPartOption[];
 }
 
 function Form({ ticket, report, parts }: FormProps) {
@@ -87,9 +62,9 @@ function Form({ ticket, report, parts }: FormProps) {
   const refresh = useRefreshTickets();
   const [asks, setAsks] = useState(false);
   const { register, handleSubmit, control, formState, getValues, setError, setValue, reset } =
-    useForm<FormValues, unknown, ServiceReportInput>({
+    useForm<ReportFormInput, unknown, ServiceReportInput>({
       resolver: zodResolver(serviceReportSchema),
-      defaultValues: toFormValues(report),
+      defaultValues: toReportForm(report),
     });
   const { fields, append, remove } = useFieldArray({ control, name: 'parts' });
   const { errors } = formState;
@@ -206,7 +181,11 @@ function Form({ ticket, report, parts }: FormProps) {
               </button>
             </div>
           ))}
-          <Button variant="outline" className="self-start" onClick={() => append(EMPTY_PART)}>
+          <Button
+            variant="outline"
+            className="self-start"
+            onClick={() => append(EMPTY_REPORT_PART)}
+          >
             {t('tickets.addPart')}
           </Button>
         </fieldset>
@@ -272,7 +251,7 @@ function Form({ ticket, report, parts }: FormProps) {
 }
 
 interface TotalProps {
-  control: Control<FormValues, unknown, ServiceReportInput>;
+  control: Control<ReportFormInput, unknown, ServiceReportInput>;
   /** Comes from the gate pass, so the technician can not change it. */
   vendorCost: string;
 }
@@ -283,13 +262,10 @@ function Total({ control, vendorCost }: TotalProps) {
     control,
     name: ['parts', 'labourCost', 'otherCost'],
   });
-  const total = (parts ?? []).reduce(
-    (sum, { quantity, unitPrice }) => sum + round(toNumber(quantity) * toNumber(unitPrice)),
-    toNumber(labourCost) + toNumber(otherCost) + toNumber(vendorCost),
-  );
+  const total = reportTotal({ parts, labourCost, otherCost }, vendorCost);
   return (
     <div className="border-t-2 border-line-strong pt-3">
-      {toNumber(vendorCost) > 0 && (
+      {Number(vendorCost) > 0 && (
         <p className="mb-1 flex justify-between text-[15px]">
           {t('vendorCost')}
           <span className="tabular-nums">৳{formatMoney(vendorCost)}</span>
@@ -297,7 +273,7 @@ function Total({ control, vendorCost }: TotalProps) {
       )}
       <p className="flex justify-between text-lg font-bold">
         {t('total')}
-        <output className="tabular-nums">৳{formatMoney(round(total))}</output>
+        <output className="tabular-nums">৳{formatMoney(total)}</output>
       </p>
     </div>
   );

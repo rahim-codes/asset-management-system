@@ -33,7 +33,7 @@ export class DailyAlertJob extends CompanyJob {
   async sendFor(companyId: string, now = new Date()): Promise<undefined> {
     const day = dayInDhaka(now);
     const hour = (now.getTime() - startOfDay(day).getTime()) / HOUR;
-    if (!this.notifications.isReady || hour < FROM_HOUR || hour >= TO_HOUR) return;
+    if (hour < FROM_HOUR || hour >= TO_HOUR) return;
     const users = await this.db.forCompany(companyId, (tx) =>
       this.sessions.listInTx(tx, companyId),
     );

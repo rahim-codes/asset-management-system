@@ -11,3 +11,5 @@ apps/api/src/generated/
 apps/api/storage/
 *.log
 .vercel
+.expo/
+expo-env.d.ts

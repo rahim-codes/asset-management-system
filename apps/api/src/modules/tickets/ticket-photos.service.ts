@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { MAX_TICKET_PHOTOS, type SessionUser, type TicketPhotoType } from '@ams/shared';
+import { MAX_TICKET_PHOTOS, type SessionUser, type TicketPhotoInput } from '@ams/shared';
 import { Injectable } from '@nestjs/common';
 import { AppException } from '../../common/app-exception.js';
 import { DatabaseService, type Tx } from '../../database/database.service.js';
@@ -24,12 +24,14 @@ export class TicketPhotosService {
   async add(
     actor: Actor,
     ticketId: string,
-    type: TicketPhotoType,
+    { type, clientKey }: TicketPhotoInput,
     file: UploadedDocument | undefined,
   ): Promise<{ id: string }> {
     const mimeType = file && detectFileType(file.buffer);
     if (!mimeType || mimeType === 'application/pdf') throw new AppException('FILE_NOT_ALLOWED');
     const { companyId, user } = actor;
+    const sentBefore = await this.findSent(companyId, ticketId, clientKey);
+    if (sentBefore) return sentBefore;
     const storageKey = `${companyId}/${randomUUID()}.${FILE_EXTENSIONS[mimeType]}`;
     await this.storage.save(storageKey, file.buffer);
     try {
@@ -47,14 +49,28 @@ export class TicketPhotosService {
             mimeType,
             sizeBytes: file.buffer.length,
             uploadedById: user.id,
+            clientKey,
           },
         });
         return { id: photo.id };
       });
     } catch (error) {
       await this.storage.remove(storageKey);
+      const sentNow = await this.findSent(companyId, ticketId, clientKey);
+      if (sentNow) return sentNow;
       throw error;
     }
+  }
+
+  /** The answer to the first try got lost, so the phone sends the same photo again. */
+  private async findSent(companyId: string, ticketId: string, clientKey: string | undefined) {
+    if (!clientKey) return null;
+    return this.db.forCompany(companyId, (tx) =>
+      tx.ticketPhoto.findFirst({
+        where: { companyId, ticketId, clientKey },
+        select: { id: true },
+      }),
+    );
   }
 
   async open(
@@ -86,7 +102,12 @@ export class TicketPhotosService {
   }
 
   /** Who raised the ticket shows the problem. The technician shows the work. */
-  private async assertMayChange(tx: Tx, actor: Actor, ticketId: string, type: TicketPhotoType) {
+  private async assertMayChange(
+    tx: Tx,
+    actor: Actor,
+    ticketId: string,
+    type: TicketPhotoInput['type'],
+  ) {
     if (type !== 'PROBLEM') {
       await this.workflow.claim(tx, actor, ticketId, 'EDIT_REPORT');
       return;

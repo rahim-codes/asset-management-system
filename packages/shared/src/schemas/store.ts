@@ -87,6 +87,20 @@ export interface StockOption {
   lastPrice: string | null;
 }
 
+/** A part of a saved report that was switched off later has a name, but no stock. */
+export type ReportPartOption = Pick<StockOption, 'id' | 'name' | 'nameBn'> & Partial<StockOption>;
+
+/** Keeps the parts of a report in the list after they were switched off in Setup. */
+export const reportPartOptions = (
+  parts: StockOption[],
+  saved: { partId: string | null; name: string; nameBn: string | null }[],
+): ReportPartOption[] => [
+  ...parts,
+  ...saved.flatMap(({ partId, name, nameBn }) =>
+    partId && !parts.some(({ id }) => id === partId) ? [{ id: partId, name, nameBn }] : [],
+  ),
+];
+
 // ---------------------------------------------------------------- Gate pass
 
 const passFields = {

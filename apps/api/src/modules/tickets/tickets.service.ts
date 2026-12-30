@@ -36,8 +36,18 @@ import { overdueTickets, ticketScope } from './ticket-scope.js';
 /** More cards than this do not fit on a board. The filters find the rest. */
 const MAX_BOARD_CARDS = 300;
 
-const toFilter = ({ departmentId, technicianId, priority }: BoardQuery) =>
-  ({ departmentId, assignedToId: technicianId, priority }) satisfies Prisma.TicketWhereInput;
+const toFilter = (user: SessionUser, { departmentId, technicianId, priority, mine }: BoardQuery) =>
+  ({
+    departmentId,
+    assignedToId: technicianId,
+    priority,
+    raisedById: mine && user.id,
+  }) satisfies Prisma.TicketWhereInput;
+
+interface NewTicket {
+  id: string;
+  ticketNo: string;
+}
 
 /** Active users who can be given a repair. The Super Admin can do everything but is no technician. */
 const technicianFilter = (companyId: string): Prisma.UserWhereInput => {
@@ -68,7 +78,7 @@ export class TicketsService {
   board(user: SessionUser, query: BoardQuery): Promise<TicketBoard> {
     return this.db.forCompany(user.company.id, async (tx) => {
       const where: Prisma.TicketWhereInput = {
-        AND: [await ticketScope(tx, user), toFilter(query), { status: { not: 'CLOSED' } }],
+        AND: [await ticketScope(tx, user), toFilter(user, query), { status: { not: 'CLOSED' } }],
       };
       const items = await tx.ticket.findMany({
         where,
@@ -103,7 +113,7 @@ export class TicketsService {
       const where: Prisma.TicketWhereInput = {
         AND: [
           await ticketScope(tx, user),
-          toFilter(query),
+          toFilter(user, query),
           { status: 'CLOSED' },
           query.search
             ? {
@@ -293,10 +303,31 @@ export class TicketsService {
     return problem.id;
   }
 
-  create(
-    { companyId, user }: Actor,
-    input: NewTicketInput,
-  ): Promise<{ id: string; ticketNo: string }> {
+  async create(actor: Actor, input: NewTicketInput): Promise<NewTicket> {
+    const sentBefore = await this.findSent(actor, input);
+    if (sentBefore) return sentBefore;
+    try {
+      return await this.open(actor, input);
+    } catch (error) {
+      // The same ticket came twice at the same moment, and the other one was faster.
+      const sentNow = await this.findSent(actor, input);
+      if (sentNow) return sentNow;
+      throw error;
+    }
+  }
+
+  /** The answer to the first try got lost, so the phone sends the same ticket again. */
+  private async findSent({ companyId, user }: Actor, { clientKey }: NewTicketInput) {
+    if (!clientKey) return null;
+    return this.db.forCompany(companyId, (tx) =>
+      tx.ticket.findFirst({
+        where: { companyId, raisedById: user.id, clientKey },
+        select: { id: true, ticketNo: true },
+      }),
+    );
+  }
+
+  private open({ companyId, user }: Actor, input: NewTicketInput): Promise<NewTicket> {
     return this.db.forCompany(companyId, async (tx) => {
       const asset = await tx.asset.findUnique({
         where: { companyId_id: { companyId, id: input.assetId } },

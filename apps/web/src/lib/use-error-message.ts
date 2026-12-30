@@ -1,5 +1,5 @@
 import { useTranslations } from 'next-intl';
-import { ApiError } from './api-client';
+import { ApiError } from '@ams/shared';
 
 export function useErrorMessage() {
   const t = useTranslations('errors');

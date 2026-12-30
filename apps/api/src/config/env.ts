@@ -19,6 +19,8 @@ const envSchema = z
     /** From @BotFather. Without it no Telegram alert goes out. */
     TELEGRAM_BOT_TOKEN: z.string().default(''),
     TELEGRAM_API_URL: z.url().default('https://api.telegram.org'),
+    /** Sends push messages to the phones. It needs no key. */
+    PUSH_API_URL: z.url().default('https://exp.host/--/api/v2/push/send'),
     JWT_SECRET: z.string().min(32),
     ENCRYPTION_KEY: z
       .base64()

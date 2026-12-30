@@ -94,6 +94,32 @@ export async function startTelegramServer(port: number, token: string) {
   };
 }
 
+/** The push service of Expo. */
+export async function startPushServer(port: number) {
+  const messages: { to: string; title: string; data: { path: string } }[] = [];
+  const gone = new Set<string>();
+  const state = { refuses: false };
+  const server = createHttpServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      if (state.refuses) return response.writeHead(503).end();
+      const list = JSON.parse(body) as typeof messages;
+      messages.push(...list.filter(({ to }) => !gone.has(to)));
+      const data = list.map(({ to }) =>
+        gone.has(to)
+          ? { status: 'error', details: { error: 'DeviceNotRegistered' } }
+          : { status: 'ok', id: 'x' },
+      );
+      return response
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ data }));
+    });
+  });
+  await listen(server, port);
+  return { messages, gone, state, stop: () => close(server) };
+}
+
 /** The part of the S3 API that the app uses. It gives two keys per page, to test long lists. */
 export async function startS3Server(port: number, bucket: string) {
   const files = new Map<string, Buffer>();

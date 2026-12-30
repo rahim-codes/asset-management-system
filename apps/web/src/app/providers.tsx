@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { ApiError } from '@/lib/api-client';
+import { ApiError } from '@ams/shared';
 
 /** An answer from the server will not change by asking again. Only a lost connection can. */
 const shouldRetry = (failures: number, error: Error) =>

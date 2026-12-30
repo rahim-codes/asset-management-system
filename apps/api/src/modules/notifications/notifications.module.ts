@@ -6,6 +6,7 @@ import { MyAlertsController } from './my-alerts.controller.js';
 import { MyAlertsService } from './my-alerts.service.js';
 import { NotificationJob } from './notification.job.js';
 import { NotificationsService } from './notifications.service.js';
+import { PushChannel } from './push.channel.js';
 import { RequestAlertsService } from './request-alerts.service.js';
 import { TelegramChannel } from './telegram.channel.js';
 import { TelegramLinkJob } from './telegram-link.job.js';
@@ -16,6 +17,7 @@ import { TelegramLinkJob } from './telegram-link.job.js';
   providers: [
     MailChannel,
     TelegramChannel,
+    PushChannel,
     NotificationsService,
     RequestAlertsService,
     NotificationJob,

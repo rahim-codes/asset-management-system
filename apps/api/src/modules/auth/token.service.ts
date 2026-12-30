@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { jwtVerify, SignJWT } from 'jose';
+import { jwtVerify, SignJWT, type JWTPayload } from 'jose';
 import { CryptoService } from '../../common/crypto.service.js';
 import { env } from '../../config/env.js';
 import { DatabaseService, type Tx } from '../../database/database.service.js';
@@ -31,6 +31,11 @@ export interface SessionTokens extends TokenClaims {
   refreshMaxAgeMs: number | null;
 }
 
+interface AccessClaims extends TokenClaims {
+  /** One sign-in on one device. Null in a token from before this was added. */
+  sessionId: string | null;
+}
+
 @Injectable()
 export class TokenService {
   private readonly secret = new TextEncoder().encode(env.JWT_SECRET);
@@ -40,8 +45,11 @@ export class TokenService {
     private readonly crypto: CryptoService,
   ) {}
 
-  verifyAccessToken(token: string): Promise<TokenClaims | null> {
-    return this.verify(token, 'access');
+  async verifyAccessToken(token: string): Promise<AccessClaims | null> {
+    const verified = await this.verify(token, 'access');
+    if (!verified) return null;
+    const { sid } = verified.payload;
+    return { ...verified.claims, sessionId: typeof sid === 'string' ? sid : null };
   }
 
   /** Proves the password step is done while the 2-step code is still missing. */
@@ -49,8 +57,9 @@ export class TokenService {
     return this.sign(claims, 'two-factor', CHALLENGE_MS, { persistent });
   }
 
-  verifyChallenge(token: string): Promise<ChallengeClaims | null> {
-    return this.verify(token, 'two-factor');
+  async verifyChallenge(token: string): Promise<ChallengeClaims | null> {
+    const verified = await this.verify(token, 'two-factor');
+    return verified && { ...verified.claims, persistent: verified.payload.persistent === true };
   }
 
   async startSession(tx: Tx, claims: TokenClaims, persistent: boolean): Promise<SessionTokens> {
@@ -127,7 +136,7 @@ export class TokenService {
     return {
       companyId: claims.companyId,
       userId: claims.userId,
-      accessToken: await this.sign(claims, 'access', ACCESS_TOKEN_MS),
+      accessToken: await this.sign(claims, 'access', ACCESS_TOKEN_MS, { sid: familyId }),
       refreshToken,
       refreshMaxAgeMs: persistent ? lifetime : null,
     };
@@ -155,15 +164,14 @@ export class TokenService {
       .sign(this.secret);
   }
 
-  private async verify(token: string, audience: Audience): Promise<ChallengeClaims | null> {
+  private async verify(
+    token: string,
+    audience: Audience,
+  ): Promise<{ claims: TokenClaims; payload: JWTPayload } | null> {
     try {
       const { payload } = await jwtVerify(token, this.secret, { algorithms: ['HS256'], audience });
       if (!payload.sub || typeof payload.cid !== 'string') return null;
-      return {
-        userId: payload.sub,
-        companyId: payload.cid,
-        persistent: payload.persistent === true,
-      };
+      return { claims: { userId: payload.sub, companyId: payload.cid }, payload };
     } catch {
       return null;
     }

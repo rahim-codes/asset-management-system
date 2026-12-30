@@ -43,3 +43,9 @@ export interface ApiErrorBody {
 
 /** Browsers cannot send this header cross-site without a CORS preflight, so it blocks CSRF. */
 export const CSRF_HEADER = 'x-ams-client';
+
+/** Value of CSRF_HEADER that asks for tokens in the headers below instead of in cookies. */
+export const MOBILE_CLIENT = 'mobile';
+export const ACCESS_TOKEN_HEADER = 'x-ams-access-token';
+/** The phone also sends this one, to refresh or to sign out. */
+export const REFRESH_TOKEN_HEADER = 'x-ams-refresh-token';

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { SessionUser } from '../types/auth.js';
 import type { AssetStatus } from './assets.js';
 import { listQuerySchema, optionalDate, optionalId, optionalText, requiredText } from './fields.js';
+import type { MasterOption } from './master.js';
 import type { CompanySettings } from './settings.js';
 
 export const TICKET_STATUSES = [
@@ -15,6 +16,18 @@ export const TICKET_STATUSES = [
   'CLOSED',
 ] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
+
+/** Which color a status has, on every screen. */
+export const TICKET_STATUS_TONES = {
+  OPEN: 'warn',
+  ASSIGNED: 'neutral',
+  IN_PROGRESS: 'good',
+  WAITING_APPROVAL: 'warn',
+  WAITING_PARTS: 'neutral',
+  AT_VENDOR: 'neutral',
+  RESOLVED: 'good',
+  CLOSED: 'neutral',
+} as const satisfies Record<TicketStatus, string>;
 
 /** Work is still to be done. A resolved ticket only waits for the user. */
 export const UNFINISHED_TICKET_STATUSES = [
@@ -79,6 +92,12 @@ export type TicketEvent = (typeof TICKET_EVENTS)[number];
 export const canManageTickets = ({ permissions, role }: SessionUser) =>
   permissions.includes('tickets.edit') && role.dataScope !== 'OWN';
 
+/** People who only report problems. The repair is done when they say so. */
+export const onlyRaisesTickets = ({ permissions, role }: SessionUser) =>
+  permissions.includes('tickets.add') &&
+  !permissions.includes('service_reports.add') &&
+  role.dataScope !== 'ALL';
+
 /** FR-41: how the same problem was solved before. No cost: a technician may not see that of others. */
 export interface EarlierSolution {
   id: string;
@@ -100,6 +119,8 @@ export const newTicketSchema = z.object({
   priority: z.enum(TICKET_PRIORITIES).default('NORMAL'),
   /** Must be filled in when the problem is "Other". */
   description: optionalText(1000),
+  /** From the phone. The same key again gives the same ticket back instead of a second one. */
+  clientKey: z.uuid().optional(),
 });
 export type NewTicketInput = z.infer<typeof newTicketSchema>;
 
@@ -161,11 +182,15 @@ export const serviceReportSchema = z.object({
   parts: z.array(servicePartSchema).max(50),
 });
 export type ServiceReportInput = z.infer<typeof serviceReportSchema>;
+/** Before the check: numbers may still be text. */
+export type ReportFormInput = z.input<typeof serviceReportSchema>;
 
 const filters = {
   departmentId: z.uuid().optional(),
   technicianId: z.uuid().optional(),
   priority: z.enum(TICKET_PRIORITIES).optional(),
+  /** Only what this user raised. */
+  mine: z.literal('true').optional(),
 };
 export const boardQuerySchema = z.object(filters);
 export type BoardQuery = z.infer<typeof boardQuerySchema>;
@@ -182,7 +207,12 @@ export type ServiceReportsQuery = z.infer<typeof serviceReportsQuerySchema>;
 export const TICKET_PHOTO_TYPES = ['PROBLEM', 'BEFORE', 'AFTER'] as const;
 export type TicketPhotoType = (typeof TICKET_PHOTO_TYPES)[number];
 export const MAX_TICKET_PHOTOS = 12;
-export const ticketPhotoTypeSchema = z.object({ type: z.enum(TICKET_PHOTO_TYPES) });
+export const ticketPhotoSchema = z.object({
+  type: z.enum(TICKET_PHOTO_TYPES),
+  /** From the phone. The same key again adds no second photo. */
+  clientKey: z.uuid().optional(),
+});
+export type TicketPhotoInput = z.infer<typeof ticketPhotoSchema>;
 
 // ---------------------------------------------------------------- Output
 
@@ -215,6 +245,12 @@ export interface TicketRow {
   createdAt: string;
   closedAt: string | null;
 }
+
+/** Minutes until the time limit, less than zero when it is late. The clock may stand still. */
+export const minutesLeft = (
+  { dueAt, pausedAt }: Pick<TicketRow, 'dueAt' | 'pausedAt'>,
+  now: number,
+) => (Date.parse(dueAt) - (pausedAt ? Date.parse(pausedAt) : now)) / 60_000;
 
 export interface TicketBoard {
   items: TicketRow[];
@@ -282,6 +318,47 @@ export interface ServiceReport {
   finishedAt: string | null;
 }
 
+/** The report as text in the fields of a form. */
+export interface ReportFormValues {
+  diagnosis: string;
+  workDone: string;
+  labourCost: string;
+  otherCost: string;
+  otherCostNote: string;
+  parts: { partId: string; description: string; quantity: string; unitPrice: string }[];
+}
+
+export const EMPTY_REPORT_PART = { partId: '', description: '', quantity: '1', unitPrice: '' };
+
+export const toReportForm = (report: ServiceReport): ReportFormValues => ({
+  diagnosis: report.diagnosis ?? '',
+  workDone: report.workDone ?? '',
+  labourCost: report.labourCost,
+  otherCost: report.otherCost,
+  otherCostNote: report.otherCostNote ?? '',
+  parts: report.parts.map(({ partId, name, quantity, unitPrice }) => ({
+    partId: partId ?? '',
+    description: partId ? '' : name,
+    quantity,
+    unitPrice,
+  })),
+});
+
+const toNumber = (value: unknown) => Number(value) || 0;
+const toCents = (value: number) => Math.round(value * 100) / 100;
+
+/** What the report costs while it is being typed. The vendor cost comes from the gate pass. */
+export const reportTotal = (
+  { parts, labourCost, otherCost }: Pick<ReportFormInput, 'parts' | 'labourCost' | 'otherCost'>,
+  vendorCost: string,
+) =>
+  toCents(
+    parts.reduce(
+      (sum, { quantity, unitPrice }) => sum + toCents(toNumber(quantity) * toNumber(unitPrice)),
+      toNumber(labourCost) + toNumber(otherCost) + toNumber(vendorCost),
+    ),
+  );
+
 export interface ApprovalRow {
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   amount: string;
@@ -330,6 +407,16 @@ export interface TicketAssetOption {
   assetCode: string;
   name: string;
 }
+
+/** Problems of this kind of asset first, then the general ones, and "Other" at the end. */
+export const problemsFor = (categoryId: string, problems: MasterOption[]): MasterOption[] =>
+  problems
+    .filter((problem) => !problem.categoryId || problem.categoryId === categoryId)
+    .sort(
+      (a, b) =>
+        Number(a.isOther ?? false) - Number(b.isOther ?? false) ||
+        Number(!a.categoryId) - Number(!b.categoryId),
+    );
 
 /** What a person sees after scanning a sticker to raise a ticket. No price and no history. */
 export interface TicketAsset extends TicketAssetOption {

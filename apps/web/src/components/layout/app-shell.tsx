@@ -9,7 +9,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ChangePasswordForm } from '@/features/auth/change-password-form';
 import { useSession } from '@/features/auth/use-session';
-import { ApiError } from '@/lib/api-client';
+import { ApiError } from '@ams/shared';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { canOpen, homePathFor } from './nav-items';
 import { SidePanel } from './side-panel';

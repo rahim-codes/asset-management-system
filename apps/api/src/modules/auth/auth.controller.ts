@@ -24,8 +24,8 @@ import { AppException } from '../../common/app-exception.js';
 import { ApiZodBody, ZodPipe } from '../../common/zod.js';
 import type { Actor } from '../audit/audit.service.js';
 import { CurrentActor, CurrentUser, Public, SignedIn } from './access.decorators.js';
-import { clearSessionCookies, readRefreshToken, setSessionCookies } from './auth.cookies.js';
 import { AuthService } from './auth.service.js';
+import { clearSession, readRefreshToken, sendSession } from './session-transport.js';
 import { TokenService } from './token.service.js';
 
 /** Per IP address. One office often shares one address, so this must not be too low. */
@@ -51,7 +51,7 @@ export class AuthController {
   ): Promise<LoginResult> {
     const result = await this.auth.login(input, ip);
     if (result.status !== 'AUTHENTICATED') return result;
-    setSessionCookies(response, result.tokens);
+    sendSession(response, result.tokens);
     return { status: result.status, user: result.user };
   }
 
@@ -77,7 +77,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<TwoFactorEnabled> {
     const { tokens, user, recoveryCodes } = await this.auth.enableTwoFactor(input, ip);
-    setSessionCookies(response, tokens);
+    sendSession(response, tokens);
     return { user, recoveryCodes };
   }
 
@@ -92,7 +92,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<LoginResult> {
     const { tokens, user } = await this.auth.verifyTwoFactor(input, ip);
-    setSessionCookies(response, tokens);
+    sendSession(response, tokens);
     return { status: 'AUTHENTICATED', user };
   }
 
@@ -103,10 +103,10 @@ export class AuthController {
     const refreshToken = readRefreshToken(request);
     const tokens = refreshToken ? await this.tokens.rotate(refreshToken) : null;
     if (!tokens) {
-      clearSessionCookies(response);
+      clearSession(response);
       throw new AppException('UNAUTHENTICATED');
     }
-    setSessionCookies(response, tokens);
+    sendSession(response, tokens);
   }
 
   /** Public, so signing out also works after the session has expired. */
@@ -116,7 +116,7 @@ export class AuthController {
   async logout(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
     const refreshToken = readRefreshToken(request);
     if (refreshToken) await this.tokens.endSession(refreshToken);
-    clearSessionCookies(response);
+    clearSession(response);
   }
 
   @SignedIn({ beforePasswordChange: true })
@@ -135,7 +135,7 @@ export class AuthController {
     @Body(new ZodPipe(changePasswordSchema)) input: ChangePasswordInput,
     @Res({ passthrough: true }) response: Response,
   ) {
-    setSessionCookies(response, await this.auth.changePassword(actor, input));
+    sendSession(response, await this.auth.changePassword(actor, input));
   }
 
   @SignedIn({ beforePasswordChange: true })

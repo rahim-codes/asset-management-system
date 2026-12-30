@@ -2,13 +2,15 @@
 
 Keeps every asset, repair and cost of a company in one place. One installation serves many companies, and no company can see another's data.
 
-| Folder            | What is inside                                                      |
-| ----------------- | ------------------------------------------------------------------- |
-| `apps/api`        | NestJS API and Prisma schema. **All business rules live here.**     |
-| `apps/web`        | Next.js web application. Shows pages and calls the API only.        |
-| `packages/shared` | Permission names, validation and types used by the API and the web. |
-| `tools/dev-db`    | Local PostgreSQL for development, no Docker needed.                 |
-| `deploy`          | Docker Compose, Nginx and the [server guide](deploy/README.md).     |
+| Folder              | What is inside                                                      |
+| ------------------- | ------------------------------------------------------------------- |
+| `apps/api`          | NestJS API and Prisma schema. **All business rules live here.**     |
+| `apps/web`          | Next.js web application. Shows pages and calls the API only.        |
+| `apps/mobile`       | Expo (React Native) app for Android. Calls the same API.            |
+| `packages/shared`   | Permission names, validation and types used by the API and the web. |
+| `packages/messages` | All texts in English and Bangla, for the web and the mobile app.    |
+| `tools/dev-db`      | Local PostgreSQL for development, no Docker needed.                 |
+| `deploy`            | Docker Compose, Nginx and the [server guide](deploy/README.md).     |
 
 ## Start on a new computer
 
@@ -28,6 +30,22 @@ After a restart only `pnpm db:start` and `pnpm dev` are needed.
 
 - To only look at the application, use `pnpm build` once and then `pnpm start`. It needs far less memory than `pnpm dev`.
 - After a change in `packages/shared`, start `pnpm dev` again.
+
+### Mobile app
+
+Needs an Android phone with **Expo Go**, on the same Wi-Fi as the computer.
+
+```sh
+pnpm db:start
+pnpm dev                          # or: pnpm start
+pnpm --filter @ams/mobile dev     # scan the QR code with Expo Go
+```
+
+- The phone uses the API on the computer (port 4000). Windows may ask once to allow Node.js through the firewall.
+- To use another server, start it with `EXPO_PUBLIC_API_URL=https://your-server`. A finished app without this setting uses the address in `apps/mobile/src/lib/config.ts`.
+- **Without internet** the app still opens, shows what it loaded the last time (at most 7 days old), and keeps new tickets and service reports on the phone (`features/offline`). They are sent when there is internet again and the app is open. Every ticket and photo has a key (`clientKey`), so sending one twice does not make two.
+- **Notifications** are listed behind the bell on Home. The API can also push them to phones (`PUSH_API_URL`, normally the push service of Expo). The app does not register for push yet: that needs a Firebase project and an installed APK, because Expo Go on Android can not receive push messages.
+- The tokens are kept in the phone's secure storage. The API gives them in headers to the mobile app only, never to a browser.
 
 ### Demo users
 
@@ -179,9 +197,15 @@ API tests run against a separate `ams_test` database, which they rebuild each ti
 **Web**
 
 - Call the API only through `lib/api-client.ts`.
-- Put text in `messages/en.json` and `messages/bn.json`. A missing key is a type error.
+- Put text in `packages/messages/en.json` and `bn.json`. A missing key is a type error.
 - Use the color names from `globals.css`. They change with the theme on their own.
 - `components/ui` holds general parts, `features/<name>` the parts of one feature.
+
+**Mobile**
+
+- `src/app` holds only the screens (Expo Router). Parts of a feature go to `features/<name>`, general parts to `components/ui`, like on the web.
+- Call the API only through `lib/api-client.ts`. Use the color names from `theme/colors.ts`.
+- Add Expo packages in the version that belongs to the Expo SDK (`npx expo install <name>` shows it).
 
 ## Windows note
 

@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "Asset Manager",
+    "slug": "asset-manager",
+    "scheme": "asset-manager",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#f2f2f0",
+    "platforms": ["android", "ios", "web"],
+    "web": {
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#08343c"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Asset Manager reads the stickers on assets with the camera.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Asset Manager adds the photo you choose to a ticket.",
+          "cameraPermission": "Asset Manager takes a photo of the problem.",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "android": {
+      "allowBackup": false
+    }
+  }
+}

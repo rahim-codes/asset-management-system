@@ -1,6 +1,6 @@
 'use client';
 
-import { assetSchema, type AssetDetail, type MasterOption } from '@ams/shared';
+import { ApiError, assetSchema, type AssetDetail, type MasterOption } from '@ams/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
@@ -15,7 +15,7 @@ import { SelectField } from '@/components/ui/select-field';
 import { TextField } from '@/components/ui/text-field';
 import { useCan, useSession } from '@/features/auth/use-session';
 import { useLocalName, useMasterOptions } from '@/features/setup/use-master';
-import { api, ApiError } from '@/lib/api-client';
+import { api } from '@/lib/api-client';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { useFieldError } from '@/lib/use-field-error';
 import { assetPage, ASSETS_PATH, stickerPage, uploadDocument, useRefreshAssets } from './asset-api';

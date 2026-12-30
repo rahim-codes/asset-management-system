@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import type {
   AssetDetail,
+  AssetList,
   AssetRepairs,
   AuditRow,
   Page,
@@ -315,6 +317,49 @@ describe('who may see and do what', () => {
     expect(board.items.map((row) => row.ticketNo)).not.toContain(ofDye.ticketNo);
   });
 
+  it('can show a manager only what they raised', async () => {
+    const own = await raise(manager, (await newAsset()).id);
+    const other = await raise(user, (await newAsset()).id);
+    const numbers = async (query: string) =>
+      ((await manager.get(`/api/tickets/board${query}`).expect(200)).body as TicketBoard).items.map(
+        (row) => row.ticketNo,
+      );
+    expect(await numbers('')).toEqual(expect.arrayContaining([own.ticketNo, other.ticketNo]));
+    expect(await numbers('?mine=true')).toContain(own.ticketNo);
+    expect(await numbers('?mine=true')).not.toContain(other.ticketNo);
+    await manager.get('/api/tickets/board?mine=maybe').expect(400);
+  });
+
+  it('shows a technician the assets of their own tickets, and no others', async () => {
+    const mine = await newAsset();
+    const other = await newAsset();
+    const codes = async (agent: Agent) =>
+      ((await agent.get('/api/assets?pageSize=100').expect(200)).body as AssetList).items.map(
+        (row) => row.assetCode,
+      );
+    const ticket = await raise(user, mine.id);
+    await raise(user, other.id);
+    await technician.get(`/api/assets/${mine.assetCode}`).expect(404);
+
+    await assign(ticket.id);
+    await technician.get(`/api/assets/${mine.assetCode}`).expect(200);
+    await technician.get(`/api/assets/${mine.id}/repairs`).expect(200);
+    await technician.get(`/api/assets/${other.assetCode}`).expect(404);
+    await technician.get(`/api/assets/${other.id}/repairs`).expect(404);
+    expect(await codes(technician)).toContain(mine.assetCode);
+    expect(await codes(technician)).not.toContain(other.assetCode);
+    // Seeing it is not changing it, and raising a ticket shows nobody the asset.
+    await technician.put(`/api/assets/${mine.id}`).send({}).expect(403);
+    await user.get(`/api/assets/${mine.assetCode}`).expect(404);
+
+    // Still there after the work, like the ticket itself.
+    await act(technician, ticket.id, 'start').expect(204);
+    await saveReport(technician, ticket.id).expect(204);
+    await act(technician, ticket.id, 'resolve').expect(204);
+    await act(user, ticket.id, 'confirm').expect(204);
+    await technician.get(`/api/assets/${mine.assetCode}`).expect(200);
+  });
+
   it('lists technicians without the Super Admin and refuses anybody else', async () => {
     const { body } = await manager.get('/api/tickets/technicians').expect(200);
     expect((body as TicketPerson[]).map((row) => row.name)).toEqual(['TECHNICIAN']);
@@ -569,4 +614,36 @@ it('never lets the API delete a ticket or change its history', async () => {
   await expect(
     inCompany((tx) => tx.ticket.deleteMany({ where: { id: ticket.id } })),
   ).rejects.toThrow();
+});
+
+describe('sent again by a phone that got no answer', () => {
+  it('saves a ticket and its photo once, for one user', async () => {
+    const pump = await newAsset();
+    const clientKey = randomUUID();
+    const body = { assetId: pump.id, problemTypeId: ids.leaking, clientKey };
+    const answers = await Promise.all([1, 2, 3].map(() => user.post('/api/tickets').send(body)));
+    expect(answers.map(({ status }) => status)).toEqual([201, 201, 201]);
+    const { id, ticketNo } = answers[0]!.body as TicketRow;
+    const again = (await user.post('/api/tickets').send(body).expect(201)).body as TicketRow;
+    expect([...answers.map(({ body }) => body as TicketRow), again].map((row) => row.id)).toEqual(
+      Array(4).fill(id),
+    );
+    // The key of somebody else means nothing.
+    const other = (await manager.post('/api/tickets').send(body).expect(201)).body as TicketRow;
+    expect(other.id).not.toBe(id);
+
+    const photoKey = randomUUID();
+    const sendPhoto = () =>
+      user
+        .post(`/api/tickets/${id}/photos`)
+        .field('type', 'PROBLEM')
+        .field('clientKey', photoKey)
+        .attach('file', PNG, 'problem.png');
+    const photos = await Promise.all([sendPhoto(), sendPhoto()]);
+    photos.push(await sendPhoto());
+    expect(photos.map(({ status }) => status)).toEqual([201, 201, 201]);
+    const ticket = (await user.get(`/api/tickets/${ticketNo}`).expect(200)).body as TicketDetail;
+    expect(ticket.photos).toHaveLength(1);
+    expect(ticket.logs.filter(({ event }) => event === 'OPENED')).toHaveLength(1);
+  });
 });

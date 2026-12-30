@@ -18,6 +18,16 @@ export const ASSET_STATUSES = [
 ] as const;
 export type AssetStatus = (typeof ASSET_STATUSES)[number];
 
+/** Which color a status has, on every screen. */
+export const ASSET_STATUS_TONES = {
+  ACTIVE: 'good',
+  IN_STOCK: 'neutral',
+  UNDER_REPAIR: 'warn',
+  DAMAGED: 'warn',
+  LOST: 'warn',
+  SCRAPPED: 'neutral',
+} as const satisfies Record<AssetStatus, string>;
+
 /** The rest follows from other work: a repair ticket or an approved scrap. */
 export const EDITABLE_ASSET_STATUSES = ['ACTIVE', 'IN_STOCK', 'DAMAGED', 'LOST'] as const;
 export type EditableAssetStatus = (typeof EDITABLE_ASSET_STATUSES)[number];

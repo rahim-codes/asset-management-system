@@ -9,4 +9,6 @@ for (const key of ['DATABASE_URL', 'DATABASE_ADMIN_URL']) {
   process.env[key] = url.href;
 }
 process.env.NODE_ENV = 'test';
+// Nothing listens there, so no test can reach a real phone.
+process.env.PUSH_API_URL ??= 'http://127.0.0.1:9/push';
 process.env.STORAGE_DIR = path.join(tmpdir(), 'ams-test-storage');

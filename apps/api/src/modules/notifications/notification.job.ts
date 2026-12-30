@@ -5,6 +5,7 @@ import { DatabaseService } from '../../database/database.service.js';
 import type { Notification } from '../../generated/prisma/client.js';
 import { StorageService } from '../storage/storage.service.js';
 import { MailChannel } from './mail.channel.js';
+import { PushChannel } from './push.channel.js';
 import { ChatIsGone, TelegramChannel } from './telegram.channel.js';
 
 const HALF_A_MINUTE = 30_000;
@@ -20,6 +21,7 @@ export class NotificationJob extends CompanyJob {
     db: DatabaseService,
     private readonly mail: MailChannel,
     private readonly telegram: TelegramChannel,
+    private readonly push: PushChannel,
     private readonly storage: StorageService,
   ) {
     super(db, HALF_A_MINUTE);
@@ -29,8 +31,8 @@ export class NotificationJob extends CompanyJob {
     const channels = [
       ...(this.mail.isReady ? (['EMAIL'] as const) : []),
       ...(this.telegram.isReady ? (['TELEGRAM'] as const) : []),
+      'APP' as const,
     ];
-    if (channels.length === 0) return undefined;
     let sent = 0;
     let failed = 0;
     for (;;) {
@@ -104,7 +106,39 @@ export class NotificationJob extends CompanyJob {
     }
   }
 
-  private async send({ channel, recipient, subject, body, path, fileKey, fileName }: Notification) {
+  /** To every phone where the user is still signed in. */
+  private async sendToPhones({ companyId, userId, subject, body, path }: Notification) {
+    const devices = await this.db.forCompany(companyId, async (tx) => {
+      const sessions = await tx.refreshToken.findMany({
+        where: { companyId, userId: userId!, revokedAt: null, expiresAt: { gt: new Date() } },
+        select: { familyId: true },
+        distinct: ['familyId'],
+      });
+      return tx.mobileDevice.findMany({
+        where: {
+          companyId,
+          userId: userId!,
+          sessionId: { in: sessions.map(({ familyId }) => familyId) },
+        },
+      });
+    });
+    if (devices.length === 0) return;
+    const gone = await this.push.send(
+      devices.map(({ pushToken }) => pushToken),
+      { title: subject, body, path },
+    );
+    if (gone.length === 0) return;
+    await this.db.forCompany(companyId, (tx) =>
+      tx.mobileDevice.deleteMany({ where: { companyId, pushToken: { in: gone } } }),
+    );
+  }
+
+  private async send(item: Notification) {
+    const { channel, recipient, subject, body, path, fileKey, fileName } = item;
+    if (channel === 'APP') {
+      await this.sendToPhones(item);
+      return;
+    }
     const link = path && `${env.WEB_ORIGINS[0]}${path}`;
     const text = [body, link].filter(Boolean).join('\n\n');
     if (channel === 'TELEGRAM') {

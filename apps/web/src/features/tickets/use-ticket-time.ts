@@ -1,4 +1,4 @@
-import type { TicketRow } from '@ams/shared';
+import { minutesLeft, type TicketRow } from '@ams/shared';
 import { useTranslations } from 'next-intl';
 import { useNow } from '@/lib/use-now';
 
@@ -20,8 +20,8 @@ export function useTimeLeft() {
   const t = useTranslations('tickets');
   const duration = useDuration();
   const now = useNow();
-  return ({ status, dueAt, pausedAt }: Pick<TicketRow, 'status' | 'dueAt' | 'pausedAt'>) => {
-    const left = (Date.parse(dueAt) - (pausedAt ? Date.parse(pausedAt) : now)) / 60_000;
+  return ({ status, ...clock }: Pick<TicketRow, 'status' | 'dueAt' | 'pausedAt'>) => {
+    const left = minutesLeft(clock, now);
     const isLate = left < 0;
     if (status === 'RESOLVED' || status === 'CLOSED') {
       return { isLate, text: t(isLate ? 'doneLate' : 'done') };

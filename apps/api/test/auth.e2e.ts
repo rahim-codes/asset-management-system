@@ -186,6 +186,54 @@ describe('session', () => {
   });
 });
 
+describe('mobile app', () => {
+  const phone = () => test.agent().set('x-ams-client', 'mobile');
+  const tokensOf = (response: { headers: Record<string, string> }) => ({
+    access: response.headers['x-ams-access-token']!,
+    refresh: response.headers['x-ams-refresh-token']!,
+  });
+
+  it('gets its tokens in headers, never in cookies, and can refresh and sign out', async () => {
+    const login = await phone()
+      .post('/api/auth/login')
+      .send(credentials('AUTH', 'TECHNICIAN'))
+      .expect(200);
+    expect(login.headers['set-cookie']).toBeUndefined();
+    const first = tokensOf(login);
+    await phone().get('/api/auth/me').set('Authorization', `Bearer ${first.access}`).expect(200);
+    // The refresh token opens nothing on its own.
+    await phone().get('/api/auth/me').set('Authorization', `Bearer ${first.refresh}`).expect(401);
+
+    const refreshed = await phone()
+      .post('/api/auth/refresh')
+      .set('x-ams-refresh-token', first.refresh)
+      .expect(204);
+    expect(refreshed.headers['set-cookie']).toBeUndefined();
+    const second = tokensOf(refreshed);
+    expect(second.refresh).not.toBe(first.refresh);
+    await phone().get('/api/auth/me').set('Authorization', `Bearer ${second.access}`).expect(200);
+
+    await phone().post('/api/auth/logout').set('x-ams-refresh-token', second.refresh).expect(204);
+    await phone().post('/api/auth/refresh').set('x-ams-refresh-token', second.refresh).expect(401);
+  });
+
+  it('gives a web page no token it could read', async () => {
+    const origin = 'http://localhost:3000';
+    const login = await phone()
+      .post('/api/auth/login')
+      .set('Origin', origin)
+      .send(credentials('AUTH', 'TECHNICIAN'))
+      .expect(200);
+    expect(login.headers['x-ams-access-token']).toBeUndefined();
+    expect(login.headers['x-ams-refresh-token']).toBeUndefined();
+    expect(cookieValue(login, 'ams_refresh')).toMatch(/HttpOnly/);
+
+    // Not even when the request carries the cookie of a signed-in browser.
+    const cookie = cookieValue(login, 'ams_refresh')!.split(';')[0]!;
+    await phone().post('/api/auth/refresh').set('Cookie', cookie).expect(401);
+  });
+});
+
 describe('access rules', () => {
   it('follows the role, and refuses a route without a declared rule', async () => {
     await test.agent().get('/api/probe/assets').expect(401);

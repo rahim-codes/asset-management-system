@@ -1,4 +1,5 @@
 import type {
+  AppAlerts,
   BudgetYear,
   CompanySettings,
   Dashboard,
@@ -14,16 +15,17 @@ import { DailyAlertJob } from '../src/modules/alerts/daily-alert.job.js';
 import { NotificationJob } from '../src/modules/notifications/notification.job.js';
 import { TelegramLinkJob } from '../src/modules/notifications/telegram-link.job.js';
 import { MonthlySummaryJob } from '../src/modules/reports/monthly-summary.job.js';
-import { startMailServer, startTelegramServer } from './fake-servers.js';
-import { startApp, type TestApp } from './helpers.js';
+import { startMailServer, startPushServer, startTelegramServer } from './fake-servers.js';
+import { credentials, startApp, type TestApp } from './helpers.js';
 
-const { MAIL_PORT, TELEGRAM_PORT, TOKEN } = vi.hoisted(() => {
-  const values = { MAIL_PORT: 48_025, TELEGRAM_PORT: 48_443, TOKEN: '1:test' };
+const { MAIL_PORT, PUSH_PORT, TELEGRAM_PORT, TOKEN } = vi.hoisted(() => {
+  const values = { MAIL_PORT: 48_025, PUSH_PORT: 48_444, TELEGRAM_PORT: 48_443, TOKEN: '1:test' };
   // Before the app reads its settings.
   process.env.SMTP_URL = `smtp://127.0.0.1:${values.MAIL_PORT}?ignoreTLS=true`;
   process.env.MAIL_FROM = 'Assets <assets@example.com>';
   process.env.TELEGRAM_BOT_TOKEN = values.TOKEN;
   process.env.TELEGRAM_API_URL = `http://127.0.0.1:${values.TELEGRAM_PORT}`;
+  process.env.PUSH_API_URL = `http://127.0.0.1:${values.PUSH_PORT}/push`;
   return values;
 });
 
@@ -34,6 +36,7 @@ let test: TestApp;
 let company: Company;
 let mail: Awaited<ReturnType<typeof startMailServer>>;
 let telegram: Awaited<ReturnType<typeof startTelegramServer>>;
+let push: Awaited<ReturnType<typeof startPushServer>>;
 let admin: Agent;
 let manager: Agent;
 let head: Agent;
@@ -99,6 +102,7 @@ const setRules = async (values: Partial<CompanySettings>) => {
 beforeAll(async () => {
   mail = await startMailServer(MAIL_PORT);
   telegram = await startTelegramServer(TELEGRAM_PORT, TOKEN);
+  push = await startPushServer(PUSH_PORT);
   test = await startApp();
   company = await test.createCompany('TELL', [
     'SUPER_ADMIN',
@@ -140,6 +144,7 @@ afterAll(async () => {
   await test?.app.close();
   await mail?.stop();
   await telegram?.stop();
+  await push?.stop();
 });
 beforeEach(async () => {
   await send();
@@ -270,6 +275,98 @@ describe('Alerts (FR-38)', () => {
       isOn: false,
     });
     await user.patch('/api/my-alerts').send({ emailAlerts: true }).expect(204);
+  });
+});
+
+describe('Mobile app (MB-09)', () => {
+  const alerts = async (agent: Agent) =>
+    (await agent.get('/api/my-alerts/app').expect(200)).body as AppAlerts;
+  const phoneOf = async (role: 'TECHNICIAN' | 'GENERAL_USER') => {
+    const { headers } = await test
+      .agent()
+      .set('x-ams-client', 'mobile')
+      .post('/api/auth/login')
+      .send(credentials('TELL', role))
+      .expect(200);
+    const agent = test.agent().set({
+      'x-ams-client': 'mobile',
+      Authorization: `Bearer ${headers['x-ams-access-token']}`,
+    });
+    return { agent, refresh: headers['x-ams-refresh-token'] as string };
+  };
+  const TOKENS = ['ExponentPushToken[aaaaaaaaaaaa]', 'ExponentPushToken[bbbbbbbbbbbb]'] as const;
+  const register = (agent: Agent, pushToken: string) =>
+    agent.post('/api/my-alerts/devices').send({ pushToken });
+  const assignOne = async () => {
+    const ticket = await raise((await newAsset()).id);
+    const body = { technicianId: company.userIds.TECHNICIAN, priority: 'NORMAL' };
+    await act(manager, ticket.id, 'assign', body).expect(204);
+    return ticket;
+  };
+
+  it('has a list of alerts, also without email, until they are read', async () => {
+    await technician.patch('/api/my-alerts').send({ emailAlerts: false }).expect(204);
+    await technician.post('/api/my-alerts/app/read').expect(204);
+    const ticket = await assignOne();
+    await technician.patch('/api/my-alerts').send({ emailAlerts: true }).expect(204);
+
+    const { unread, items } = await alerts(technician);
+    expect(unread).toBe(1);
+    expect(items[0]).toMatchObject({
+      subject: `Ticket ${ticket.ticketNo} is yours`,
+      path: `/tickets/${ticket.ticketNo}`,
+      isRead: false,
+    });
+    // Reading is for one user only.
+    const others = (await alerts(manager)).unread;
+    await technician.post('/api/my-alerts/app/read').expect(204);
+    const after = await alerts(technician);
+    expect(after.unread).toBe(0);
+    expect(after.items.every(({ isRead }) => isRead)).toBe(true);
+    expect((await alerts(manager)).unread).toBe(others);
+  });
+
+  it('sends to the phones of the user, until they sign out', async () => {
+    const [one, two] = [await phoneOf('TECHNICIAN'), await phoneOf('TECHNICIAN')];
+    await register(one.agent, TOKENS[0]).expect(204);
+    await register(one.agent, TOKENS[0]).expect(204);
+    await register(two.agent, TOKENS[1]).expect(204);
+    await register(one.agent, 'https://example.com').expect(400);
+    push.messages.length = 0;
+    const { ticketNo } = await assignOne();
+    await send();
+    expect(push.messages).toHaveLength(2);
+    expect(push.messages[0]).toMatchObject({
+      title: `Ticket ${ticketNo} is yours`,
+      data: { path: `/tickets/${ticketNo}` },
+    });
+
+    await test
+      .agent()
+      .set({ 'x-ams-client': 'mobile', 'x-ams-refresh-token': two.refresh })
+      .post('/api/auth/logout')
+      .expect(204);
+    push.messages.length = 0;
+    await assignOne();
+    await send();
+    expect(push.messages.map(({ to }) => to)).toEqual([TOKENS[0]]);
+  });
+
+  it('gives a phone to its next user, and forgets one without the app', async () => {
+    const next = await phoneOf('GENERAL_USER');
+    await register(next.agent, TOKENS[0]).expect(204);
+    push.messages.length = 0;
+    await assignOne();
+    await send();
+    expect(push.messages).toEqual([]);
+
+    push.gone.add(TOKENS[0]);
+    await user.post('/api/my-alerts/test').expect(204);
+    await send();
+    const left = await test.db.forCompany(company.id, (tx) =>
+      tx.mobileDevice.findMany({ where: { companyId: company.id } }),
+    );
+    expect(left.map(({ pushToken }) => pushToken)).toEqual([TOKENS[1]]);
   });
 });
 

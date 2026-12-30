@@ -180,6 +180,7 @@ model Company {
   softwareLicenses   SoftwareLicense[]
   licenseAssignments LicenseAssignment[]
   notifications      Notification[]
+  mobileDevices      MobileDevice[]
   departmentBudgets  DepartmentBudget[]
 
   @@map("companies")
@@ -281,6 +282,7 @@ model User {
   decidedRequisitions   Requisition[]         @relation("DecidedRequisitions")
   givenLicenses         LicenseAssignment[]
   notifications         Notification[]
+  mobileDevices         MobileDevice[]
 
   @@unique([companyId, id])
   @@unique([companyId, email])
@@ -760,6 +762,8 @@ model Ticket {
   closedAt       DateTime?      @map("closed_at") @db.Timestamptz(3)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Made on the phone, so a ticket that is sent twice is saved once.
+  clientKey      String?        @map("client_key") @db.Uuid
 
   company       Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
   asset         Asset                @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: Restrict)
@@ -777,6 +781,7 @@ model Ticket {
 
   @@unique([companyId, id])
   @@unique([companyId, ticketNo])
+  @@unique([companyId, raisedById, clientKey])
   @@index([companyId, status])
   @@index([companyId, assetId])
   @@index([companyId, assignedToId])
@@ -816,11 +821,14 @@ model TicketPhoto {
   mimeType     String          @map("mime_type") @db.VarChar(100)
   sizeBytes    Int             @map("size_bytes")
   uploadedById String?         @map("uploaded_by_id") @db.Uuid
+  /// Made on the phone, so a photo that is sent twice is saved once.
+  clientKey    String?         @map("client_key") @db.Uuid
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
   ticket  Ticket  @relation(fields: [companyId, ticketId], references: [companyId, id], onDelete: Restrict)
 
+  @@unique([companyId, ticketId, clientKey])
   @@index([companyId, ticketId])
   @@map("ticket_photos")
 }
@@ -1350,6 +1358,8 @@ model LicenseAssignment {
 enum NotificationChannel {
   EMAIL
   TELEGRAM
+  /// The list in the mobile app, and a push message to the phones of the user.
+  APP
 }
 
 enum NotificationStatus {
@@ -1366,7 +1376,7 @@ model Notification {
   /// Null for an address that belongs to no user.
   userId    String?             @map("user_id") @db.Uuid
   channel   NotificationChannel
-  /// Email address or Telegram chat.
+  /// Email address or Telegram chat. Empty for APP: the phones are looked up when it is sent.
   recipient String              @db.VarChar(254)
   subject   String              @db.VarChar(200)
   body      String              @db.VarChar(4000)
@@ -1382,6 +1392,8 @@ model Notification {
   sendAfter DateTime            @default(now()) @map("send_after") @db.Timestamptz(3)
   lastError String?             @map("last_error") @db.VarChar(300)
   sentAt    DateTime?           @map("sent_at") @db.Timestamptz(3)
+  /// Only for APP: the user has seen it in the list.
+  readAt    DateTime?           @map("read_at") @db.Timestamptz(3)
   createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -1391,6 +1403,25 @@ model Notification {
   @@index([companyId, status, sendAfter])
   @@index([companyId, userId, createdAt])
   @@map("notifications")
+}
+
+/// A phone that gets push messages, as long as somebody is signed in on it.
+model MobileDevice {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// The sign-in on this phone. The same as familyId of its refresh tokens.
+  sessionId String   @map("session_id") @db.Uuid
+  pushToken String   @map("push_token") @db.VarChar(200)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+
+  @@unique([companyId, pushToken])
+  @@index([companyId, userId])
+  @@map("mobile_devices")
 }
 
 /// FR-40: what a department may spend on repairs in one budget year.
