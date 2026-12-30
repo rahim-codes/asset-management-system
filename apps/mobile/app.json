@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Asset Manager",
-    "slug": "asset-manager",
+    "slug": "abdur-rahim",
     "scheme": "asset-manager",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -58,6 +58,12 @@
         "backgroundColor": "#08343c"
       }
     },
-    "icon": "./assets/icon.png"
+    "icon": "./assets/icon.png",
+    "owner": "rahimvi56s-team",
+    "extra": {
+      "eas": {
+        "projectId": "a99b227c-241c-4457-8e59-f76e19c26b9c"
+      }
+    }
   }
 }
