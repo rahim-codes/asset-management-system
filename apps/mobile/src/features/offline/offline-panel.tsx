@@ -18,6 +18,8 @@ export function OfflinePanel() {
   const t = useTranslations('mobile');
   const isOnline = useIsOnline();
   const items = useWaitingItems();
+  // An audit can have hundreds.
+  const scans = items.filter(({ kind, problem }) => kind === 'scan' && !problem).length;
   return (
     <>
       {!isOnline && <Notice>{t('offline')}</Notice>}
@@ -26,9 +28,12 @@ export function OfflinePanel() {
           {items.some(({ problem }) => !problem) && (
             <Text color="inkMuted">{t('sendsByItself')}</Text>
           )}
-          {items.map((item) => (
-            <WaitingRow key={item.key} item={item} />
-          ))}
+          {items
+            .filter((item) => item.kind !== 'scan' || item.problem)
+            .map((item) => (
+              <WaitingRow key={item.key} item={item} />
+            ))}
+          {scans > 0 && <Text weight="semibold">{t('scansWaiting', { count: scans })}</Text>}
         </Section>
       )}
     </>

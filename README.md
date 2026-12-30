@@ -43,9 +43,24 @@ pnpm --filter @ams/mobile dev     # scan the QR code with Expo Go
 
 - The phone uses the API on the computer (port 4000). Windows may ask once to allow Node.js through the firewall.
 - To use another server, start it with `EXPO_PUBLIC_API_URL=https://your-server`. A finished app without this setting uses the address in `apps/mobile/src/lib/config.ts`.
-- **Without internet** the app still opens, shows what it loaded the last time (at most 7 days old), and keeps new tickets and service reports on the phone (`features/offline`). They are sent when there is internet again and the app is open. Every ticket and photo has a key (`clientKey`), so sending one twice does not make two.
-- **Notifications** are listed behind the bell on Home. The API can also push them to phones (`PUSH_API_URL`, normally the push service of Expo). The app does not register for push yet: that needs a Firebase project and an installed APK, because Expo Go on Android can not receive push messages.
+- **Without internet** the app still opens, shows what it loaded the last time (at most 7 days old), and keeps new tickets, service reports and audit scans on the phone (`features/offline`). They are sent when there is internet again and the app is open. Every ticket and photo has a key (`clientKey`), so sending one twice does not make two.
+- **Notifications** are listed behind the bell on Home. Push messages (`features/alerts/push.ts`, sent by the API to `PUSH_API_URL`) need the installed app and a Firebase project. Expo Go on Android can not receive them.
 - The tokens are kept in the phone's secure storage. The API gives them in headers to the mobile app only, never to a browser.
+
+#### Build the APK
+
+Expo builds it on its servers, so this computer needs no Android tools. It needs a free Expo account.
+
+```sh
+cd apps/mobile
+npx eas-cli login
+npx eas-cli init                              # once: writes the project id to app.json
+npx eas-cli build -p android --profile preview    # gives a link to the APK
+```
+
+- The finished app uses the live server in `src/lib/config.ts`. That server must run a version of the API that knows the mobile app.
+- For push messages: make a project on console.firebase.google.com, add an Android app with the package name from `app.json`, save its `google-services.json` in `apps/mobile`, add `"googleServicesFile": "./google-services.json"` under `android` in `app.json`, and upload the service account key with `npx eas-cli credentials`. Never commit that key.
+- The package name can not change any more once the app is in the Play Store.
 
 ### Demo users
 

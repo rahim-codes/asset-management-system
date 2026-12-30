@@ -17,7 +17,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#08343c"
+          "backgroundColor": "#08343c",
+          "image": "./assets/splash.png",
+          "imageWidth": 160
         }
       ],
       [
@@ -34,13 +36,28 @@
           "cameraPermission": "Asset Manager takes a photo of the problem.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/message-icon.png",
+          "color": "#08343c",
+          "defaultChannel": "default"
+        }
       ]
     ],
     "experiments": {
       "typedRoutes": true
     },
     "android": {
-      "allowBackup": false
-    }
+      "package": "com.rahimvi.assetmanager",
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-front.png",
+        "monochromeImage": "./assets/icon-one-color.png",
+        "backgroundColor": "#08343c"
+      }
+    },
+    "icon": "./assets/icon.png"
   }
 }

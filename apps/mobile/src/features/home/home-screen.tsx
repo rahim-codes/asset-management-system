@@ -18,9 +18,11 @@ import { AlertBell } from '@/features/alerts/alert-bell';
 import { useCan, useUser } from '@/features/auth/session';
 import { OfflinePanel } from '@/features/offline/offline-panel';
 import { usePrepareOffline } from '@/features/offline/use-prepare-offline';
-import { newTicketPage, useBoard, useRefreshTickets } from '@/features/tickets/ticket-api';
+import { newTicketPage, useBoard } from '@/features/tickets/ticket-api';
+import { WaitingTransfers } from '@/features/transfers/waiting-transfers';
 import { api } from '@/lib/api-client';
 import { DASHBOARD, EVERY_MINUTE } from '@/lib/query';
+import { useRefresh } from '@/lib/use-step';
 import { AssetNumbers, RunningLow } from './company-panels';
 import { NextTickets, TicketNumbers, WaitingTickets } from './ticket-panels';
 
@@ -40,7 +42,7 @@ export function HomeScreen() {
   const can = useCan();
   const user = useUser();
   const dashboard = useDashboard();
-  const refresh = useRefreshTickets();
+  const refresh = useRefresh();
   const { data } = dashboard;
   const board = useBoard({ enabled: Boolean(data?.ticketsToday) });
   usePrepareOffline(board.data?.items);
@@ -65,6 +67,29 @@ export function HomeScreen() {
           onPress={() => router.push(newTicketPage())}
         />
       )}
+      {can('physical_audit.view', 'transfer.view') && (
+        <View style={styles.row}>
+          {can('physical_audit.view') && (
+            <View style={styles.half}>
+              <Button
+                variant="outline"
+                label={t('physicalAudit.title')}
+                onPress={() => router.push('/audits')}
+              />
+            </View>
+          )}
+          {can('transfer.view') && (
+            <View style={styles.half}>
+              <Button
+                variant="outline"
+                label={t('transfer.title')}
+                onPress={() => router.push('/transfers')}
+              />
+            </View>
+          )}
+        </View>
+      )}
+      <WaitingTransfers />
       {!data && <QueryState query={dashboard} />}
       {data?.ticketsToday && <TicketWork today={data.ticketsToday} />}
       {can('parts_stock.add') && <RunningLow />}
@@ -98,5 +123,7 @@ function TicketWork({ today }: { today: NonNullable<Dashboard['ticketsToday']> }
 }
 
 const styles = StyleSheet.create({
+  row: { flexDirection: 'row', gap: 12 },
+  half: { flex: 1 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });

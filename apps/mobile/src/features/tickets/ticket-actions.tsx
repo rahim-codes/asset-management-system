@@ -6,8 +6,8 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { AssignSheet } from './assign-sheet';
-import { NoteSheet } from './note-sheet';
-import { useTicketStep } from './ticket-api';
+import { NoteSheet } from '@/components/note-sheet';
+import { ticketStepPath, useTicketStep } from './ticket-api';
 import { WaitSheet } from './wait-sheet';
 
 /** Buttons of this card. Sending to a vendor needs a gate pass, which is made in the web app. */
@@ -73,8 +73,7 @@ export function TicketActions({ ticket }: { ticket: TicketDetail }) {
       {open === 'wait' && <WaitSheet ticketId={ticket.id} onClose={close} />}
       {open === 'reopen' && (
         <NoteSheet
-          ticketId={ticket.id}
-          step="reopen"
+          path={ticketStepPath(ticket.id, 'reopen')}
           title={t('reopenTitle')}
           label={t('stillWrong')}
           saveLabel={t('reopen')}
@@ -83,8 +82,7 @@ export function TicketActions({ ticket }: { ticket: TicketDetail }) {
       )}
       {open === 'cancel' && (
         <NoteSheet
-          ticketId={ticket.id}
-          step="cancel"
+          path={ticketStepPath(ticket.id, 'cancel')}
           title={t('cancelTitle')}
           label={t('cancelReason')}
           saveLabel={t('cancel')}

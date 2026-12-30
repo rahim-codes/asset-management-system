@@ -1,5 +1,7 @@
 import {
   ApiError,
+  type AuditItemRow,
+  type AuditScanInput,
   type NewTicketInput,
   type ReportFormValues,
   type ServiceReportInput,
@@ -42,10 +44,19 @@ export interface WaitingReport extends Waiting {
   values: ReportFormValues;
 }
 
-export type WaitingItem = WaitingTicket | WaitingReport;
+export interface WaitingScan extends Waiting {
+  kind: 'scan';
+  auditId: string;
+  auditNo: string;
+  input: Omit<AuditScanInput, 'scannedAt'>;
+}
+
+export type WaitingItem = WaitingTicket | WaitingReport | WaitingScan;
 
 /** Nobody should stand waiting for a bad connection. The ticket is safe, so sending goes on alone. */
 const PATIENCE_MS = 20_000;
+/** Shorter, as the next machine waits. */
+const SCAN_PATIENCE_MS = 5_000;
 
 const store = savedValue<WaitingItem[]>('outbox.json', []);
 
@@ -123,6 +134,63 @@ async function sendReport(item: WaitingReport): Promise<void> {
   await drop(({ key }) => key === item.key);
 }
 
+/** The time only goes along when it waited, so a wrong clock of the phone does no harm otherwise. */
+async function sendScan(
+  { key, auditId, input, createdAt }: WaitingScan,
+  hasWaited: boolean,
+): Promise<AuditItemRow> {
+  const row = await api<AuditItemRow>(`/physical-audits/${auditId}/scan`, {
+    method: 'POST',
+    body: { ...input, ...(hasWaited && { scannedAt: createdAt }) },
+  });
+  await drop((item) => item.key === key);
+  return row;
+}
+
+function sendLater(item: WaitingItem): Promise<unknown> {
+  if (item.kind === 'ticket') return sendTicket(item);
+  return item.kind === 'report' ? sendReport(item) : sendScan(item, true);
+}
+
+/**
+ * On the phone first and then to the server, so nothing gets lost in between. Null: it waits for
+ * the internet. What the API refuses throws, so the user can correct it at once.
+ */
+async function keepAndSend<Item extends WaitingItem, Result>(
+  item: Item,
+  send: (item: Item) => Promise<Result>,
+  patienceMs: number,
+): Promise<Result | null> {
+  const { key } = item;
+  await store.save([...store.read(), item]);
+  let isLeft = false;
+  const sending = inTurn(async () => {
+    // The timer may have sent it already, while this one waited for its turn.
+    const current = store.read().find((row) => row.key === key) as Item | undefined;
+    try {
+      return current ? await send(current) : null;
+    } catch (error) {
+      if (isTemporary(error)) return null;
+      if (isLeft) {
+        await change(key, { problem: codeOf(error) });
+        return null;
+      }
+      await drop((row) => row.key === key);
+      throw error;
+    }
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const patience = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      isLeft = true;
+      resolve(null);
+    }, patienceMs);
+  });
+  return Promise.race([sending, patience]).finally(() => clearTimeout(timer));
+}
+
+const newItem = () => ({ key: newKey(), createdAt: new Date().toISOString(), problem: null });
+
 export interface NewTicket extends Pick<
   WaitingTicket,
   'userId' | 'title' | 'assetId' | 'assetCode' | 'input'
@@ -135,49 +203,23 @@ export const outbox = {
   load: store.load,
   useItems: store.use,
 
-  /**
-   * On the phone first and then to the server, so nothing gets lost in between. Null: it waits for
-   * the internet. A ticket the API refuses throws, and stays in the form.
-   */
   async raiseTicket({ photoUri, ...ticket }: NewTicket): Promise<SentTicket | null> {
-    const key = newKey();
-    const photo = photoUri && `photo-${key}.jpg`;
+    const item = newItem();
+    const photo = photoUri && `photo-${item.key}.jpg`;
     if (photoUri && photo) await disk.keepCopy(photoUri, photo);
-    const item: WaitingTicket = {
-      ...ticket,
-      kind: 'ticket',
-      key,
-      photo,
-      createdAt: new Date().toISOString(),
-      problem: null,
-      sent: null,
-    };
-    await store.save([...store.read(), item]);
-    let isLeft = false;
-    const sending = inTurn(async () => {
-      // The timer may have sent it already, while this one waited for its turn.
-      const current = store.read().find((row) => row.key === key) as WaitingTicket | undefined;
-      try {
-        return current ? await sendTicket(current) : null;
-      } catch (error) {
-        if (isTemporary(error)) return null;
-        if (isLeft) {
-          await change(key, { problem: codeOf(error) });
-          return null;
-        }
-        await drop((row) => row.key === key);
-        throw error;
-      }
-    });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const patience = new Promise<null>((resolve) => {
-      timer = setTimeout(() => {
-        isLeft = true;
-        resolve(null);
-      }, PATIENCE_MS);
-    });
-    return Promise.race([sending, patience]).finally(() => clearTimeout(timer));
+    return keepAndSend<WaitingTicket, SentTicket>(
+      { ...ticket, ...item, kind: 'ticket', photo, sent: null },
+      sendTicket,
+      PATIENCE_MS,
+    );
   },
+
+  scan: (scan: Pick<WaitingScan, 'userId' | 'title' | 'auditId' | 'auditNo' | 'input'>) =>
+    keepAndSend<WaitingScan, AuditItemRow>(
+      { ...scan, ...newItem(), kind: 'scan' },
+      (item) => sendScan(item, false),
+      SCAN_PATIENCE_MS,
+    ),
 
   /** The report of this user that is not on the server yet. */
   reportOf: (userId: string, ticketId: string): ReportFormValues | undefined =>
@@ -202,9 +244,7 @@ export const outbox = {
         const item: WaitingReport = {
           ...report,
           kind: 'report',
-          key: newKey(),
-          createdAt: new Date().toISOString(),
-          problem: null,
+          ...newItem(),
         };
         await store.save([...store.read().filter((row) => !isOlder(row)), item]);
         return false;
@@ -219,7 +259,7 @@ export const outbox = {
       for (const item of store.read()) {
         if (item.userId !== userId || item.problem) continue;
         try {
-          await (item.kind === 'ticket' ? sendTicket(item) : sendReport(item));
+          await sendLater(item);
           count += 1;
         } catch (error) {
           if (!isTemporary(error)) await change(item.key, { problem: codeOf(error) });

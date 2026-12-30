@@ -6,9 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Section } from '@/components/ui/section';
 import { Text } from '@/components/ui/text';
 import { useErrorMessage } from '@/lib/use-error-message';
-import { NoteSheet } from './note-sheet';
+import { NoteSheet } from '@/components/note-sheet';
 import { ReportFacts } from './report-facts';
-import { useTicketStep } from './ticket-api';
+import { ticketStepPath, useTicketStep } from './ticket-api';
 
 /** MB-08: what the repair costs and why, then yes or no. */
 export function ApprovalCard({ ticket }: { ticket: TicketDetail }) {
@@ -42,8 +42,7 @@ export function ApprovalCard({ ticket }: { ticket: TicketDetail }) {
       />
       {isRejecting && (
         <NoteSheet
-          ticketId={ticket.id}
-          step="decide"
+          path={ticketStepPath(ticket.id, 'decide')}
           title={t('rejectTitle')}
           label={t('rejectReason')}
           saveLabel={t('reject')}

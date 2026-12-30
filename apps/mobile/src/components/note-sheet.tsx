@@ -5,12 +5,11 @@ import { Button } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
 import { TextArea } from '@/components/ui/text-area';
 import { useErrorMessage } from '@/lib/use-error-message';
-import { useTicketStep } from './ticket-api';
+import { useStep } from '@/lib/use-step';
 
 interface NoteSheetProps {
-  ticketId: string;
-  /** Last part of the API path. */
-  step: string;
+  /** Where the API takes it. */
+  path: string;
   title: string;
   label: string;
   saveLabel: string;
@@ -22,8 +21,7 @@ interface NoteSheetProps {
 
 /** A step that needs a few words: why it is refused, cancelled or not fixed yet. */
 export function NoteSheet({
-  ticketId,
-  step,
+  path,
   title,
   label,
   saveLabel,
@@ -34,7 +32,7 @@ export function NoteSheet({
   const t = useTranslations('common');
   const errorMessage = useErrorMessage();
   const [note, setNote] = useState('');
-  const send = useTicketStep(ticketId, step, onClose);
+  const send = useStep(path, onClose);
   return (
     <Sheet title={title} onClose={onClose}>
       {send.isError && <Alert>{errorMessage(send.error)}</Alert>}

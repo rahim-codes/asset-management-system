@@ -10,8 +10,17 @@ import { useColors } from '@/features/preferences/preferences-provider';
 /** The two kinds of sticker this software prints. */
 const CODES = { barcodeTypes: ['qr', 'code128'] } as const;
 
-/** Reads one sticker each time the screen opens. The camera is off while another screen is on top. */
-export function StickerCamera({ onRead }: { onRead: (text: string) => void }) {
+/** With isContinuous, a sticker that stays in view counts once. */
+const SAME_AGAIN_MS = 3000;
+
+interface StickerCameraProps {
+  onRead: (text: string) => void;
+  /** One sticker after the other. Otherwise one each time the screen opens. */
+  isContinuous?: boolean;
+}
+
+/** The camera is off while another screen is on top. */
+export function StickerCamera({ onRead, isContinuous = false }: StickerCameraProps) {
   const t = useTranslations('mobile');
   const colors = useColors();
   const [permission, askPermission] = useCameraPermissions();
@@ -19,6 +28,7 @@ export function StickerCamera({ onRead }: { onRead: (text: string) => void }) {
   const [hasLight, setHasLight] = useState(false);
   /** The camera sees the same sticker many times in a second. */
   const isDone = useRef(false);
+  const last = useRef({ text: '', at: 0 });
 
   useFocusEffect(
     useCallback(() => {
@@ -55,7 +65,11 @@ export function StickerCamera({ onRead }: { onRead: (text: string) => void }) {
             barcodeScannerSettings={{ barcodeTypes: [...CODES.barcodeTypes] }}
             onBarcodeScanned={({ data }) => {
               if (isDone.current || !data) return;
-              isDone.current = true;
+              const isSame =
+                last.current.text === data && Date.now() - last.current.at < SAME_AGAIN_MS;
+              last.current = { text: data, at: Date.now() };
+              if (isContinuous && isSame) return;
+              isDone.current = !isContinuous;
               Vibration.vibrate(60);
               onRead(data);
             }}

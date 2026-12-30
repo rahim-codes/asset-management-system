@@ -10,14 +10,13 @@ import type {
   TicketPerson,
   TicketRow,
 } from '@ams/shared';
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query';
 import type { Href } from 'expo-router';
-import { ASSETS } from '@/features/assets/asset-api';
 import { useUser } from '@/features/auth/session';
 import { outbox, type NewTicket } from '@/features/offline/outbox';
-import { STOCK } from '@/features/stock/stock-api';
 import { api } from '@/lib/api-client';
-import { DASHBOARD, EVERY_MINUTE, SHORT_MS } from '@/lib/query';
+import { EVERY_MINUTE, SHORT_MS } from '@/lib/query';
+import { useRefresh, useStep } from '@/lib/use-step';
 
 const TICKETS = 'tickets';
 
@@ -89,29 +88,11 @@ export const useEarlierSolutions = (ticketId: string, enabled: boolean) =>
     enabled,
   });
 
-/** A ticket also changes its asset, the store and the numbers on Home. */
-export function useRefreshTickets() {
-  const queryClient = useQueryClient();
-  return () =>
-    Promise.all(
-      [TICKETS, ASSETS, STOCK, DASHBOARD].map((key) =>
-        queryClient.invalidateQueries({ queryKey: [key] }),
-      ),
-    );
-}
+export const ticketStepPath = (ticketId: string, step: string) => `/tickets/${ticketId}/${step}`;
 
 /** Sends one step of the workflow, for example useTicketStep(id, 'confirm'). */
-export function useTicketStep(ticketId: string, step: string, onDone?: () => void) {
-  const refresh = useRefreshTickets();
-  return useMutation({
-    mutationFn: (body: object | void) =>
-      api(`/tickets/${ticketId}/${step}`, { method: 'POST', body: body ?? {} }),
-    onSuccess: async () => {
-      await refresh();
-      onDone?.();
-    },
-  });
-}
+export const useTicketStep = (ticketId: string, step: string, onDone?: () => void) =>
+  useStep(ticketStepPath(ticketId, step), onDone);
 
 interface SaveReport {
   input: ServiceReportInput;
@@ -125,7 +106,7 @@ interface SaveReport {
 /** Gives false when the report waits on this phone. It can only be finished with internet. */
 export function useSaveReport({ id: ticketId, ticketNo, asset }: TicketDetail) {
   const { id: userId } = useUser();
-  const refresh = useRefreshTickets();
+  const refresh = useRefresh();
   return useMutation({
     mutationFn: async ({ input, values, isFinishing, onSaved }: SaveReport) => {
       const title = `${asset.name}, ${ticketNo}`;
@@ -145,7 +126,7 @@ export const photoPath = (ticketId: string, photoId: string) =>
 /** Null: the ticket is safe on this phone and goes to the server by itself. */
 export function useRaiseTicket() {
   const { id: userId } = useUser();
-  const refresh = useRefreshTickets();
+  const refresh = useRefresh();
   return useMutation({
     mutationFn: (ticket: Omit<NewTicket, 'userId'>) => outbox.raiseTicket({ ...ticket, userId }),
     onSuccess: () => void refresh(),

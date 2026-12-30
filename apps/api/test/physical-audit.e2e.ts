@@ -143,6 +143,18 @@ describe('Physical audit', () => {
     expect(
       (await scan(head, codes.moved!.assetCode, { ...at, locationId: store })).body.result,
     ).toBe('WRONG_PLACE');
+    // A phone without internet sends its older scan later. The newer one stays.
+    const late = await scan(head, codes.moved!.assetCode, {
+      ...at,
+      scannedAt: new Date(Date.now() - 3_600_000).toISOString(),
+    }).expect(200);
+    expect(late.body.result).toBe('WRONG_PLACE');
+    // A phone whose clock is ahead writes no time that is still to come.
+    const early = await scan(head, codes.here!.assetCode, {
+      ...at,
+      scannedAt: new Date(Date.now() + 3_600_000).toISOString(),
+    }).expect(200);
+    expect(Date.parse(early.body.scannedAt)).toBeLessThanOrEqual(Date.now());
     expect((await read(audit.auditNo)).counts).toEqual({
       WAITING: 2,
       FOUND: 1,

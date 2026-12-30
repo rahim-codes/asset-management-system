@@ -11,6 +11,8 @@ import { Screen } from '@/components/ui/screen';
 import { Text } from '@/components/ui/text';
 import { useCan } from '@/features/auth/session';
 import { newTicketPage, ticketPage, useTicketAsset } from '@/features/tickets/ticket-api';
+import { newTransferPage } from '@/features/transfers/transfer-api';
+import { WaitingTransfers } from '@/features/transfers/waiting-transfers';
 import { isNoConnection } from '@/lib/connection';
 import { ASSETS, useAsset, useAssetRepairs } from './asset-api';
 import { AssetHeading, AssetInformation, RepairHistory, ReplacementAdvice } from './asset-parts';
@@ -24,6 +26,7 @@ export function AssetScreen({ code }: { code: string }) {
   const isHidden = !mayView || (asset.isError && !asset.data);
   return (
     <Screen hasHeader onRefresh={() => queryClient.invalidateQueries({ queryKey: [ASSETS] })}>
+      <WaitingTransfers assetCode={code} />
       {asset.data && <AssetPage asset={asset.data} />}
       {!asset.data && isHidden && can('tickets.add') && <OtherAsset code={code} />}
       {!asset.data && !(isHidden && can('tickets.add')) && <QueryState query={asset} />}
@@ -33,6 +36,7 @@ export function AssetScreen({ code }: { code: string }) {
 
 function AssetPage({ asset }: { asset: AssetDetail }) {
   const t = useTranslations('assets');
+  const tTransfer = useTranslations('transfer');
   const can = useCan();
   const repairs = useAssetRepairs(asset.id);
   const openTicket = repairs.data?.openTickets[0];
@@ -54,6 +58,13 @@ function AssetPage({ asset }: { asset: AssetDetail }) {
         <Button
           label={t('raiseTicket')}
           onPress={() => router.push(newTicketPage(asset.assetCode))}
+        />
+      )}
+      {can('transfer.add') && asset.status !== 'SCRAPPED' && (
+        <Button
+          variant="outline"
+          label={tTransfer('action')}
+          onPress={() => router.push(newTransferPage(asset.assetCode))}
         />
       )}
       {repairs.data && <ReplacementAdvice asset={asset} repairs={repairs.data} />}

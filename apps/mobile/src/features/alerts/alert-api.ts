@@ -37,5 +37,7 @@ export function useReadOnLeave() {
 /** The screen for a page of the web app. Null when the mobile app has no such screen. */
 export function screenOf(path: string | null): Href | null {
   const ticketNo = path && /^\/tickets\/([^/]+)$/.exec(path)?.[1];
-  return ticketNo ? ticketPage(decodeURIComponent(ticketNo)) : null;
+  if (ticketNo) return ticketPage(decodeURIComponent(ticketNo));
+  // Home shows the ones that wait for this user.
+  return path?.startsWith('/transfer/') ? '/' : null;
 }

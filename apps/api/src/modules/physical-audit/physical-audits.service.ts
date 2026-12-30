@@ -59,6 +59,13 @@ const toItem = (item: ItemSource): AuditItemRow => ({
   scannedAt: item.scannedAt?.toISOString() ?? null,
 });
 
+/** The clock of a phone can be wrong, but a scan is never before the audit and never later than now. */
+function scanTime(scannedAt: string | undefined, begin: Date): Date {
+  const now = Date.now();
+  const time = scannedAt ? Date.parse(scannedAt) : now;
+  return new Date(Math.min(Math.max(time, begin.getTime()), now));
+}
+
 /** FR-33: what should be there, what is there, and what is somewhere else. */
 @Injectable()
 export class PhysicalAuditsService {
@@ -193,7 +200,15 @@ export class PhysicalAuditsService {
       await this.assertPlace(tx, companyId, input);
 
       const auditId_assetId = { auditId: id, assetId: asset.id };
-      const listed = await tx.physicalAuditItem.findUnique({ where: { auditId_assetId } });
+      const listed = await tx.physicalAuditItem.findUnique({
+        where: { auditId_assetId },
+        include: ITEM_INCLUDE,
+      });
+      const scannedAt = scanTime(input.scannedAt, audit.createdAt);
+      // It waited on a phone, and somebody scanned the asset after that. The newest scan counts.
+      if (input.scannedAt && listed?.scannedAt && listed.scannedAt > scannedAt) {
+        return toItem(listed);
+      }
       const home = listed ?? asset;
       const isElsewhere =
         (departmentId !== null && departmentId !== home.departmentId) ||
@@ -204,7 +219,7 @@ export class PhysicalAuditsService {
         foundDepartmentId: departmentId,
         foundLocationId: locationId,
         scannedById: user.id,
-        scannedAt: new Date(),
+        scannedAt,
       };
       const item = await tx.physicalAuditItem.upsert({
         where: { auditId_assetId, companyId },

@@ -45,6 +45,8 @@ export const auditScanSchema = z.object({
   /** Where the person stands. Without it every asset counts as in its place. */
   departmentId: optionalId,
   locationId: optionalId,
+  /** From a phone that had no internet at that moment. Without it: now. */
+  scannedAt: z.iso.datetime().optional(),
 });
 export type AuditScanInput = z.infer<typeof auditScanSchema>;
 

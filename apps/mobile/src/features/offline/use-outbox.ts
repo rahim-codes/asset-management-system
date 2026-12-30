@@ -2,8 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useEffectEvent } from 'react';
 import { AppState } from 'react-native';
 import { useSession, useUser } from '@/features/auth/session';
-import { useRefreshTickets } from '@/features/tickets/ticket-api';
 import { useIsOnline } from '@/lib/connection';
+import { useRefresh } from '@/lib/use-step';
 import { outbox } from './outbox';
 
 const TRY_EVERY_MS = 30_000;
@@ -17,7 +17,7 @@ export function useWaitingItems() {
 export function useOutboxSender() {
   const { data: user } = useSession();
   const queryClient = useQueryClient();
-  const refresh = useRefreshTickets();
+  const refresh = useRefresh();
   const isOnline = useIsOnline();
   const userId = user && !user.mustChangePassword ? user.id : null;
 

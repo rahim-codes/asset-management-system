@@ -6,6 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useState } from 'react';
+import { usePush } from '@/features/alerts/push';
 import { SESSION_KEY, useSession, useWatchSessionEnd } from '@/features/auth/session';
 import { ServerUnreachable } from '@/features/auth/server-unreachable';
 import { outbox } from '@/features/offline/outbox';
@@ -13,6 +14,7 @@ import { KEEP_MS, keepQueries, restoreQueries } from '@/features/offline/query-c
 import { reportDrafts } from '@/features/offline/report-drafts';
 import { useOutboxSender } from '@/features/offline/use-outbox';
 import { PreferencesProvider, usePreferences } from '@/features/preferences/preferences-provider';
+import { endOldSession } from '@/lib/api-client';
 import { useRefreshOnReturn } from '@/lib/use-refresh-on-return';
 import { FONT_FILES, FONTS } from '@/theme/fonts';
 
@@ -39,6 +41,7 @@ export default function RootLayout() {
   const [isOpen, setIsOpen] = useState(false);
   useEffect(() => {
     void openSaved().finally(() => setIsOpen(true));
+    void endOldSession();
     return keepQueries(queryClient);
   }, []);
   const [hasFonts, fontError] = useFonts(FONT_FILES);
@@ -61,6 +64,7 @@ function Screens() {
   useWatchSessionEnd();
   useRefreshOnReturn();
   useOutboxSender();
+  usePush();
 
   useEffect(() => {
     if (!isStarting) SplashScreen.hide();
@@ -97,6 +101,10 @@ function Screens() {
           <Stack.Screen name="change-password" />
           <Stack.Screen name="alerts" options={withHeader} />
           <Stack.Screen name="asset/[code]" options={withHeader} />
+          <Stack.Screen name="audits" options={withHeader} />
+          <Stack.Screen name="audit/[auditNo]" options={withHeader} />
+          <Stack.Screen name="transfers" options={withHeader} />
+          <Stack.Screen name="transfer/new" options={withHeader} />
           <Stack.Screen name="ticket/new" options={withHeader} />
           <Stack.Screen name="ticket/[ticketNo]" options={withHeader} />
         </Stack.Protected>

@@ -8,6 +8,7 @@ import {
 } from '@ams/shared';
 import { API_URL } from './config';
 import { reportConnection } from './connection';
+import { storage } from './storage';
 import { clearTokens, readTokens, saveTokens } from './tokens';
 
 /** A free server may need most of a minute to wake up. */
@@ -119,13 +120,26 @@ export async function apiPicture(path: string): Promise<string> {
   return `data:${response.headers.get('Content-Type') ?? 'image/jpeg'};base64,${btoa(text)}`;
 }
 
-/** Always signs out on this phone. Without internet the server ends the session by itself later. */
+const OLD_SESSION = 'ams.old-session';
+
+/** Always signs out on this phone. Without internet the server hears it the next time. */
 export async function endSession(): Promise<void> {
   await refreshing?.catch(() => undefined);
   const tokens = await readTokens();
   await clearTokens();
   if (!tokens) return;
-  await send('/auth/logout', { method: 'POST' }, { [REFRESH_TOKEN_HEADER]: tokens.refresh }).catch(
-    () => undefined,
-  );
+  await storage.set(OLD_SESSION, tokens.refresh).catch(() => undefined);
+  await endOldSession();
+}
+
+/** Until the server knows it, it would still send messages for the old user to this phone. */
+export async function endOldSession(): Promise<void> {
+  try {
+    const token = await storage.get(OLD_SESSION);
+    if (!token) return;
+    await send('/auth/logout', { method: 'POST' }, { [REFRESH_TOKEN_HEADER]: token });
+    await storage.remove(OLD_SESSION);
+  } catch {
+    // The app calls this again when it starts.
+  }
 }

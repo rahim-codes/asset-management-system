@@ -11,7 +11,8 @@ import { PrivateImage } from '@/components/ui/private-image';
 import { Section } from '@/components/ui/section';
 import { api } from '@/lib/api-client';
 import { useErrorMessage } from '@/lib/use-error-message';
-import { photoPath, useRefreshTickets } from './ticket-api';
+import { photoPath } from './ticket-api';
+import { useRefresh } from '@/lib/use-step';
 import { uploadTicketPhoto } from './ticket-photo-upload';
 
 interface TicketPhotosProps {
@@ -24,7 +25,7 @@ interface TicketPhotosProps {
 export function TicketPhotos({ ticket, type, canAdd, canRemove = false }: TicketPhotosProps) {
   const t = useTranslations('tickets');
   const errorMessage = useErrorMessage();
-  const refresh = useRefreshTickets();
+  const refresh = useRefresh();
   const [removing, setRemoving] = useState<string | null>(null);
   const add = useMutation({
     mutationFn: (uri: string) => uploadTicketPhoto(ticket.id, type, uri),

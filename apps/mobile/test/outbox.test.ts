@@ -173,6 +173,41 @@ describe('Service reports', () => {
   });
 });
 
+describe('Audit scans', () => {
+  const scan = (code: string) => ({
+    userId: USER,
+    title: code,
+    auditId: 'audit-1',
+    auditNo: 'AU-1',
+    input: { code, departmentId: null, locationId: null },
+  });
+
+  it('tell the time only when they waited, and go in the same order', async () => {
+    const outbox = await openApp();
+    expect(await outbox.scan(scan('A'))).toMatchObject({ id: 'id-1' });
+    expect(calls[0]?.body).not.toHaveProperty('scannedAt');
+
+    answer = fail('NETWORK_ERROR');
+    expect(await outbox.scan(scan('B'))).toBeNull();
+    expect(await outbox.scan(scan('C'))).toBeNull();
+    const times = saved().map(({ createdAt }) => createdAt);
+    calls = [];
+    answer = works;
+    expect(await outbox.sendAll(USER)).toBe(2);
+    expect(calls.map(({ body }) => [body.code, body.scannedAt])).toEqual([
+      ['B', times[0]],
+      ['C', times[1]],
+    ]);
+  });
+
+  it('tell at once that a code is wrong', async () => {
+    answer = fail('NOT_FOUND');
+    const outbox = await openApp();
+    await expect(outbox.scan(scan('X'))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(saved()).toEqual([]);
+  });
+});
+
 it('Another user of the phone sends nothing of the first one', async () => {
   answer = fail('NETWORK_ERROR');
   const outbox = await openApp();

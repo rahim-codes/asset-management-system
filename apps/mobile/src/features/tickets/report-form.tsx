@@ -28,9 +28,9 @@ import { useColors } from '@/features/preferences/preferences-provider';
 import { useStockOptions } from '@/features/stock/stock-api';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { checkReport } from './check-report';
-import { NoteSheet } from './note-sheet';
+import { NoteSheet } from '@/components/note-sheet';
 import { PartFields } from './part-fields';
-import { useSaveReport } from './ticket-api';
+import { ticketStepPath, useSaveReport } from './ticket-api';
 
 interface ReportFormProps {
   ticket: TicketDetail;
@@ -187,8 +187,7 @@ function Form({ ticket, report, options }: ReportFormProps & { options: ReportPa
       )}
       {isAsking && (
         <NoteSheet
-          ticketId={ticket.id}
-          step="ask-approval"
+          path={ticketStepPath(ticket.id, 'ask-approval')}
           title={t('tickets.askTitle', { amount: formatMoney(report.totalCost) })}
           label={t('tickets.askNote')}
           saveLabel={t('tickets.askApproval')}

@@ -1385,7 +1385,8 @@
     "sendsByItself": "It is safe on this phone. It goes by itself when there is internet and the app is open.",
     "waiting": {
       "ticket": "New ticket",
-      "report": "Service report"
+      "report": "Service report",
+      "scan": "Audit scan"
     },
     "removeUnsent": "Remove this from the phone? It was never sent.",
     "ticketKept": "Saved on this phone. The ticket is sent by itself when there is internet and the app is open.",
@@ -1397,6 +1398,14 @@
     "newAlerts": "Notifications, {count} new",
     "newAlert": "New",
     "noAlerts": "No notifications yet.",
-    "offlineTicket": "No internet. You can still raise the ticket. It is kept on this phone and sent later."
+    "offlineTicket": "No internet. You can still raise the ticket. It is kept on this phone and sent later.",
+    "scansWaiting": "{count, plural, one {# scan waits} other {# scans wait}} on this phone",
+    "noOpenAudit": "No audit is open. Begin one in the web app.",
+    "scannedOf": "{done} of {total} scanned",
+    "scanKept": "{code} is saved on this phone. It is sent when there is internet.",
+    "offlineScan": "No internet. Keep scanning, everything is saved on this phone.",
+    "sendScansFirst": "You can finish when all scans of this phone are sent.",
+    "transferHint": "To begin a transfer, scan the asset and press Transfer. To confirm one, scan it when you have it.",
+    "show": "Show"
   }
 }
